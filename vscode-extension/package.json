@@ -2,7 +2,7 @@
   "name": "db-health-monitor-nosql",
   "displayName": "DB Health Monitor",
   "description": "Observabilidad proactiva y diagnóstico de salud para MongoDB y Redis en tiempo real directamente en Visual Studio Code.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": "Grupo3UPTFAING",
   "icon": "resources/icon.png",
   "engines": {
