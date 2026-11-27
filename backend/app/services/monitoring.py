@@ -90,6 +90,15 @@ class MonitoringService:
             self._health_rule(rule, definition) for rule, definition in configured_rules
         ]
         assessment = assess_metrics(collected_metrics, health_rules)
+
+        # Inspección forense ante inestabilidad o comandos lentos
+        forensic_incident = None
+        if hasattr(connector, "inspect_incident"):
+            try:
+                forensic_incident = connector.inspect_incident(connection_uri)
+            except Exception:  # noqa: BLE001
+                forensic_incident = None
+
         sample.health_assessment = HealthAssessment(
             score=assessment.score,
             status=assessment.status.value,
@@ -102,6 +111,18 @@ class MonitoringService:
             for alert in self._alerts_repo.list_active_for_database(monitored_database.id)
         }
         signals = self._threshold_alert_signals(collected_metrics, configured_rules)
+
+        # Si se detectó una operación desestabilizadora o comando peligroso, adjuntar señal forense
+        if forensic_incident is not None:
+            signals.append(
+                AlertSignal(
+                    deduplication_key=f"forensic-incident:{monitored_database.id}",
+                    severity=HealthStatus.WARNING if assessment.status == HealthStatus.HEALTHY else HealthStatus.CRITICAL,
+                    message=f"Operación anómala detectada: {forensic_incident.summary}",
+                    threshold_rule_id=None,
+                )
+            )
+
         self._alerts.synchronize(
             monitored_database_id=monitored_database.id,
             sample_id=sample.id,

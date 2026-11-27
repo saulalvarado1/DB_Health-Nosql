@@ -265,3 +265,55 @@ def test_mongodb_connector_falls_back_when_server_status_is_restricted(
     assert metrics["connections_current"] == 0.0
     assert RestrictedAtlasClient.last_instance is not None
     assert RestrictedAtlasClient.last_instance.closed is True
+
+
+def test_inspect_incident_forensics(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1. Test Redis slowlog extraction
+    class FakeSlowlogRedis(FakeRedisClient):
+        def slowlog_get(self, *_args: object, **_kwargs: object) -> list[dict[str, Any]]:
+            return [
+                {
+                    "id": 1,
+                    "duration": 4_500_000,
+                    "command": b"KEYS *",
+                    "client_address": b"192.168.1.100:6379",
+                }
+            ]
+
+    monkeypatch.setattr(redis_connector.redis.Redis, "from_url", lambda *_args, **_kwargs: FakeSlowlogRedis())
+    redis_incident = redis_connector.RedisConnector().inspect_incident("redis://localhost:6379")
+    assert redis_incident is not None
+    assert "KEYS *" in redis_incident.operation
+    assert redis_incident.duration_seconds == 4.5
+    assert "192.168.1.100:6379" in (redis_incident.client_address or "")
+
+    # 2. Test MongoDB currentOp extraction
+    class ForensicsMongoAdmin:
+        def command(self, command: str, *args: object, **_kwargs: object) -> dict[str, Any]:
+            if command == "currentOp":
+                return {
+                    "inprog": [
+                        {
+                            "op": "query",
+                            "ns": "tienda.pedidos",
+                            "secs_running": 8,
+                            "client": "10.0.0.5:54321",
+                            "command": {"find": "pedidos", "filter": {}},
+                        }
+                    ]
+                }
+            return {}
+
+    class ForensicsMongoClient(FakeMongoClient):
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            super().__init__()
+            self.admin = ForensicsMongoAdmin()  # type: ignore[assignment]
+
+    monkeypatch.setattr(mongodb_connector, "MongoClient", ForensicsMongoClient)
+    mongo_incident = mongodb_connector.MongoDBConnector().inspect_incident(
+        "mongodb+srv://user:secret@cluster0.example.mongodb.net/"
+    )
+    assert mongo_incident is not None
+    assert mongo_incident.namespace == "tienda.pedidos"
+    assert mongo_incident.duration_seconds == 8.0
+    assert mongo_incident.client_address == "10.0.0.5:54321"

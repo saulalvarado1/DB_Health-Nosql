@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 
 from pymongo import MongoClient
@@ -19,7 +20,7 @@ from pymongo.errors import (
 
 from app.domain.errors import ConnectorUnavailableError
 from app.domain.models import DatabaseEngine
-from app.domain.ports import DatabaseConnector
+from app.domain.ports import DatabaseConnector, ForensicIncident
 
 
 def numeric_value(source: dict[str, Any], key: str) -> float:
@@ -158,3 +159,54 @@ class MongoDBConnector(DatabaseConnector):
             "wiredtiger_cache_dirty_percent": wiredtiger_cache_dirty_percent,
             "wiredtiger_cache_usage_percent": wiredtiger_cache_usage_percent,
         }
+
+    def inspect_incident(self, connection_uri: str) -> ForensicIncident | None:
+        """Extrae la operación en progreso más lenta o bloqueante mediante currentOp."""
+        client: MongoClient[dict[str, Any]] | None = None
+        try:
+            client = MongoClient(
+                connection_uri,
+                serverSelectionTimeoutMS=4000,
+                connectTimeoutMS=4000,
+                socketTimeoutMS=4000,
+            )
+            # currentOp busca operaciones activas que lleven más de 1 segundo corriendo
+            ops = client.admin.command("currentOp", {"$all": False, "active": True})
+            inprog = ops.get("inprog", [])
+            # Filtrar operaciones internas del sistema
+            user_ops = [
+                op
+                for op in inprog
+                if not str(op.get("ns", "")).startswith(("local.", "admin.", "config."))
+                and op.get("op") in {"query", "command", "insert", "update", "remove", "getmore"}
+            ]
+            if not user_ops:
+                # Si no hay exclusivas de usuario, evaluar cualquier operación con alta duración
+                user_ops = [op for op in inprog if op.get("secs_running", 0) >= 1]
+            if not user_ops:
+                return None
+            # Ordenar por la más lenta
+            slowest = max(user_ops, key=lambda x: x.get("secs_running", 0))
+            op_type = slowest.get("op", "operation")
+            ns = slowest.get("ns", "desconocido")
+            duration_s = float(slowest.get("secs_running", 0))
+            client_addr = slowest.get("client")
+            command_obj = slowest.get("command", {})
+            cmd_preview = str(command_obj)[:80] if command_obj else op_type
+            summary = (
+                f"Operación '{op_type}' en {ns} activa durante {duration_s}s"
+                + (f" (Origen: {client_addr})" if client_addr else "")
+            )
+            return ForensicIncident(
+                operation=cmd_preview,
+                duration_seconds=duration_s,
+                client_address=str(client_addr) if client_addr else None,
+                namespace=str(ns) if ns else None,
+                detected_at=datetime.now(UTC),
+                summary=summary,
+            )
+        except Exception:  # noqa: BLE001
+            return None
+        finally:
+            if client is not None:
+                client.close()

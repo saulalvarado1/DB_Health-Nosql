@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 
 import redis
@@ -16,7 +17,7 @@ from redis.exceptions import (
 
 from app.domain.errors import ConnectorUnavailableError
 from app.domain.models import DatabaseEngine
-from app.domain.ports import DatabaseConnector
+from app.domain.ports import DatabaseConnector, ForensicIncident
 
 
 def as_float(value: Any) -> float:
@@ -134,3 +135,49 @@ class RedisConnector(DatabaseConnector):
             "uptime_seconds": as_float(info.get("uptime_in_seconds")),
             "used_memory_bytes": used_memory,
         }
+
+    def inspect_incident(self, connection_uri: str) -> ForensicIncident | None:
+        """Extrae la última consulta lenta o bloqueante de SLOWLOG en Redis."""
+        client: redis.Redis | None = None
+        try:
+            client = redis.Redis.from_url(
+                connection_uri,
+                socket_connect_timeout=3,
+                socket_timeout=3,
+            )
+            entries = client.slowlog_get(1)
+            if not entries:
+                return None
+            entry = entries[0]
+            raw_cmd = entry.get("command", b"")
+            if isinstance(raw_cmd, bytes):
+                command_str = raw_cmd.decode("utf-8", errors="replace")
+            elif isinstance(raw_cmd, list):
+                command_str = " ".join(
+                    c.decode("utf-8", errors="replace") if isinstance(c, bytes) else str(c)
+                    for c in raw_cmd
+                )
+            else:
+                command_str = str(raw_cmd)
+            duration_us = entry.get("duration", 0)
+            duration_s = round(duration_us / 1_000_000.0, 3)
+            client_addr = entry.get("client_address")
+            if isinstance(client_addr, bytes):
+                client_addr = client_addr.decode("utf-8", errors="replace")
+            summary = (
+                f"Comando '{command_str[:60]}' bloqueó el motor por {duration_s}s"
+                + (f" (Origen: {client_addr})" if client_addr else "")
+            )
+            return ForensicIncident(
+                operation=command_str[:120],
+                duration_seconds=duration_s,
+                client_address=str(client_addr) if client_addr else None,
+                namespace=None,
+                detected_at=datetime.now(UTC),
+                summary=summary,
+            )
+        except Exception:  # noqa: BLE001
+            return None
+        finally:
+            if client is not None:
+                client.close()
