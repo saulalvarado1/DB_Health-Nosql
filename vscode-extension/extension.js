@@ -13,7 +13,7 @@ function apiRequest(urlStr, method = 'GET', data = null, token = null) {
       const client = isHttps ? https : http;
 
       const headers = {
-        'User-Agent': 'VSCode-DBHealthMonitor/1.1',
+        'User-Agent': 'VSCode-DBHealthMonitor/1.2',
         Accept: 'application/json'
       };
 
@@ -461,6 +461,8 @@ function activate(context) {
     quickStatusCommand
   );
 
+  registerCopilotAssistant(context, treeDataProvider);
+
   // Auto-refresh en segundo plano cada 30 segundos
   const interval = setInterval(async () => {
     treeDataProvider.refresh();
@@ -470,9 +472,305 @@ function activate(context) {
   context.subscriptions.push({ dispose: () => clearInterval(interval) });
 }
 
+/**
+ * Obtiene en modo solo lectura el estado más reciente de todas las bases monitoreadas.
+ */
+async function fetchDatabasesTelemetry(apiUrl, token) {
+  const dbs = await apiRequest(`${apiUrl}/api/v1/databases`, 'GET', null, token);
+  const list = Array.isArray(dbs) ? dbs : [];
+
+  return Promise.all(
+    list.map(async (db) => {
+      let score = 100;
+      let status = db.is_enabled ? 'healthy' : 'unknown';
+      let summary = '';
+      let errorMessage = null;
+      let collectedAt = null;
+      let metrics = [];
+
+      try {
+        const history = await apiRequest(
+          `${apiUrl}/api/v1/databases/${db.id}/history?range=1h`,
+          'GET',
+          null,
+          token
+        );
+        if (Array.isArray(history) && history.length > 0) {
+          const latest = history[0];
+          score = latest.health_score ?? 100;
+          status = latest.health_status ?? status;
+          summary = latest.summary || '';
+          errorMessage = latest.error_message || null;
+          collectedAt = latest.collected_at || null;
+          metrics = Array.isArray(latest.metrics) ? latest.metrics : [];
+        }
+      } catch {
+        // Mantiene estado base si aún no hay muestras registradas
+      }
+
+      return {
+        id: db.id,
+        name: db.name,
+        engine: db.engine,
+        is_enabled: db.is_enabled,
+        interval_seconds: db.interval_seconds,
+        health_score: score,
+        health_status: status,
+        summary,
+        error_message: errorMessage,
+        collected_at: collectedAt,
+        metrics: metrics.map((m) => ({
+          code: m.code,
+          display_name: m.display_name,
+          value: m.value,
+          unit: m.unit,
+          status: m.status
+        }))
+      };
+    })
+  );
+}
+
+/**
+ * Obtiene en modo solo lectura las alertas abiertas del usuario.
+ */
+async function fetchOpenAlerts(apiUrl, token) {
+  const alerts = await apiRequest(`${apiUrl}/api/v1/alerts?status=open`, 'GET', null, token);
+  return Array.isArray(alerts) ? alerts : [];
+}
+
+function statusEmoji(status) {
+  if (status === 'critical') return '🔴';
+  if (status === 'warning') return '🟡';
+  if (status === 'healthy') return '🟢';
+  return '⚪';
+}
+
+function formatStatusMarkdown(snapshots) {
+  if (!snapshots.length) {
+    return 'ℹ️ Aún no tienes bases de datos registradas en **DB Health Monitor**.';
+  }
+
+  const lines = [
+    '### 📊 Estado de tus Bases de Datos Monitoreadas',
+    '',
+    '| Instancia | Motor | Estado | Health Score | Diagnóstico |',
+    '| :--- | :---: | :---: | :---: | :--- |'
+  ];
+
+  for (const db of snapshots) {
+    const engineIcon = db.engine === 'mongodb' ? '🍃' : '⚡';
+    const detail = db.error_message
+      ? db.error_message
+      : db.summary || (db.metrics.length ? `${db.metrics.length} métricas saludables` : 'Sin muestras aún');
+    lines.push(
+      `| **${db.name}** | ${engineIcon} ${String(db.engine || '').toUpperCase()} | ${statusEmoji(db.health_status)} ${db.health_status} | **${db.health_score}/100** | ${detail} |`
+    );
+  }
+
+  return lines.join('\n');
+}
+
+function formatAlertsMarkdown(alerts, snapshots) {
+  if (!alerts.length) {
+    return '✅ No tienes **alertas abiertas** en este momento.';
+  }
+
+  const dbNames = new Map(snapshots.map((db) => [db.id, `${db.name} (${String(db.engine || '').toUpperCase()})`]));
+  const lines = ['### 🚨 Alertas Abiertas', ''];
+
+  for (const alert of alerts) {
+    const icon = alert.severity === 'critical' ? '🔴' : '🟡';
+    const dbLabel = dbNames.get(alert.monitored_database_id) || alert.monitored_database_id;
+    lines.push(`- ${icon} **${dbLabel}** [${String(alert.severity || '').toUpperCase()}]: ${alert.message}`);
+  }
+
+  return lines.join('\n');
+}
+
+function buildTelemetryContext(snapshots, alerts) {
+  const dbNames = new Map(snapshots.map((db) => [db.id, db.name]));
+  return JSON.stringify(
+    {
+      databases: snapshots.map((db) => ({
+        name: db.name,
+        engine: db.engine,
+        enabled: db.is_enabled,
+        interval_seconds: db.interval_seconds,
+        health_score: db.health_score,
+        health_status: db.health_status,
+        summary: db.summary,
+        error_message: db.error_message,
+        collected_at: db.collected_at,
+        notable_metrics: db.metrics.filter((m) => m.status !== 'healthy').slice(0, 10),
+        sample_metrics: db.metrics.slice(0, 8)
+      })),
+      open_alerts: alerts.map((a) => ({
+        database: dbNames.get(a.monitored_database_id) || a.monitored_database_id,
+        severity: a.severity,
+        status: a.status,
+        message: a.message,
+        created_at: a.created_at
+      }))
+    },
+    null,
+    2
+  );
+}
+
+/**
+ * Registra el participante de Copilot Chat (@dbhealth) y las herramientas de solo lectura.
+ */
+function registerCopilotAssistant(context, treeDataProvider) {
+  if (vscode.chat && typeof vscode.chat.createChatParticipant === 'function') {
+    const participant = vscode.chat.createChatParticipant(
+      'dbhealth.assistant',
+      async (request, _chatContext, stream, cancellationToken) => {
+        const token = await treeDataProvider.getToken();
+        const apiUrl = treeDataProvider.getBaseUrl();
+
+        if (!token) {
+          stream.markdown(
+            '🔑 Aún no has conectado tu cuenta de **DB Health Monitor** en VS Code.\n\n' +
+              'Conecta tu Token JWT (desde tu perfil web) o inicia sesión para consultar tus bases de datos en vivo.'
+          );
+          stream.button({ command: 'dbhealth.setToken', title: '🔑 Conectar Token de Acceso' });
+          stream.button({ command: 'dbhealth.login', title: '✉️ Iniciar Sesión' });
+          return;
+        }
+
+        stream.progress('Consultando telemetría en vivo desde DB Health Monitor…');
+
+        let snapshots = [];
+        let alerts = [];
+        try {
+          [snapshots, alerts] = await Promise.all([
+            fetchDatabasesTelemetry(apiUrl, token),
+            fetchOpenAlerts(apiUrl, token)
+          ]);
+        } catch (err) {
+          if (err.statusCode === 401) {
+            stream.markdown('⚠️ Tu sesión de **DB Health Monitor** expiró o el token no es válido.');
+            stream.button({ command: 'dbhealth.setToken', title: '🔑 Reconectar Token' });
+            return;
+          }
+          stream.markdown(`❌ No se pudo consultar \`${apiUrl}\`: ${err.message}`);
+          return;
+        }
+
+        const command = request.command || '';
+        const userPrompt = (request.prompt || '').trim();
+
+        if (command === 'status' && !userPrompt) {
+          stream.markdown(formatStatusMarkdown(snapshots));
+          return;
+        }
+
+        if (command === 'alerts' && !userPrompt) {
+          stream.markdown(formatAlertsMarkdown(alerts, snapshots));
+          return;
+        }
+
+        // Si Copilot model está disponible, genera un diagnóstico guiado con la telemetría real
+        if (request.model && typeof request.model.sendRequest === 'function' && vscode.LanguageModelChatMessage) {
+          const telemetryJson = buildTelemetryContext(snapshots, alerts);
+          const taskInstruction =
+            command === 'diagnose'
+              ? 'Realiza un diagnóstico claro de las bases de datos y alertas abiertas, indicando causa probable y pasos manuales de verificación.'
+              : command === 'status'
+                ? 'Resume el estado de las bases de datos respondiendo también la consulta del usuario.'
+                : command === 'alerts'
+                  ? 'Analiza las alertas abiertas respondiendo también la consulta del usuario.'
+                  : 'Responde la pregunta del usuario usando exclusivamente la telemetría real proporcionada.';
+
+          const messages = [
+            vscode.LanguageModelChatMessage.User(
+              'Eres el asistente de solo lectura de DB Health Monitor para MongoDB y Redis. ' +
+                'Responde siempre en español claro y conciso. ' +
+                'Usa únicamente los datos reales del JSON adjunto; no inventes métricas ni hagas predicciones especulativas. ' +
+                'No sugieras ejecutar cambios destructivos ni automatizados sobre la base de datos; recomienda únicamente verificaciones manuales del DBA o mejoras en el código de la aplicación.\n\n' +
+                `Tarea: ${taskInstruction}\n` +
+                `Consulta del usuario: ${userPrompt || 'Resumen general de salud e incidentes.'}\n\n` +
+                `Telemetría real (solo lectura):\n\`\`\`json\n${telemetryJson}\n\`\`\``
+            )
+          ];
+
+          try {
+            const response = await request.model.sendRequest(messages, {}, cancellationToken);
+            for await (const fragment of response.text) {
+              stream.markdown(fragment);
+            }
+            return;
+          } catch {
+            // Respaldo determinista si el modelo no está disponible o el usuario cancela
+          }
+        }
+
+        stream.markdown(`${formatStatusMarkdown(snapshots)}\n\n${formatAlertsMarkdown(alerts, snapshots)}`);
+      }
+    );
+
+    if (context.extensionUri) {
+      participant.iconPath = vscode.Uri.joinPath(context.extensionUri, 'resources', 'icon.png');
+    }
+    context.subscriptions.push(participant);
+  }
+
+  if (vscode.lm && typeof vscode.lm.registerTool === 'function' && vscode.LanguageModelToolResult && vscode.LanguageModelTextPart) {
+    const statusTool = vscode.lm.registerTool('dbhealth_get_databases_health', {
+      async invoke() {
+        const token = await treeDataProvider.getToken();
+        if (!token) {
+          return new vscode.LanguageModelToolResult([
+            new vscode.LanguageModelTextPart(
+              'No hay sesión iniciada en DB Health Monitor. Pide al usuario ejecutar el comando "DB Health: Conectar con Token de Acceso".'
+            )
+          ]);
+        }
+        const snapshots = await fetchDatabasesTelemetry(treeDataProvider.getBaseUrl(), token);
+        return new vscode.LanguageModelToolResult([
+          new vscode.LanguageModelTextPart(JSON.stringify(snapshots, null, 2))
+        ]);
+      }
+    });
+
+    const alertsTool = vscode.lm.registerTool('dbhealth_get_open_alerts', {
+      async invoke() {
+        const token = await treeDataProvider.getToken();
+        if (!token) {
+          return new vscode.LanguageModelToolResult([
+            new vscode.LanguageModelTextPart(
+              'No hay sesión iniciada en DB Health Monitor. Pide al usuario ejecutar el comando "DB Health: Conectar con Token de Acceso".'
+            )
+          ]);
+        }
+        const apiUrl = treeDataProvider.getBaseUrl();
+        const [snapshots, alerts] = await Promise.all([
+          fetchDatabasesTelemetry(apiUrl, token),
+          fetchOpenAlerts(apiUrl, token)
+        ]);
+        const dbNames = new Map(snapshots.map((db) => [db.id, db.name]));
+        const enriched = alerts.map((a) => ({
+          ...a,
+          database_name: dbNames.get(a.monitored_database_id) || a.monitored_database_id
+        }));
+        return new vscode.LanguageModelToolResult([
+          new vscode.LanguageModelTextPart(JSON.stringify(enriched, null, 2))
+        ]);
+      }
+    });
+
+    context.subscriptions.push(statusTool, alertsTool);
+  }
+}
+
 function deactivate() {}
 
 module.exports = {
   activate,
-  deactivate
+  deactivate,
+  formatStatusMarkdown,
+  formatAlertsMarkdown,
+  buildTelemetryContext
 };
+

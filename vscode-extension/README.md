@@ -23,6 +23,12 @@ Extensión para Visual Studio Code que integra la observabilidad proactiva y el 
    * `DB Health: Abrir Dashboard Web`: Abre el panel web interactivo en el navegador por defecto.
    * `DB Health: Mostrar Resumen de Salud`: Despliega la tarjeta rápida de telemetría.
 
+4. **Asistente en GitHub Copilot Chat (`@dbhealth`) y Agent Tools (v1.2.0):**
+   * `@dbhealth /status`: Muestra la tabla de estado y puntaje (`0-100`) de tus bases MongoDB y Redis.
+   * `@dbhealth /alerts`: Lista las alertas abiertas y su diagnóstico en vivo.
+   * `@dbhealth /diagnose`: Analiza métricas y alertas recientes con Copilot en modo solo lectura.
+   * Herramientas `#dbhealthStatus` y `#dbhealthAlerts` para cruzar alertas reales con tu código en modo Agente.
+
 ---
 
 ## 🚀 Instalación y Uso Rápido en VS Code

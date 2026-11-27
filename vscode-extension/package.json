@@ -2,15 +2,16 @@
   "name": "db-health-monitor-nosql",
   "displayName": "DB Health Monitor",
   "description": "Observabilidad proactiva y diagnóstico de salud para MongoDB y Redis en tiempo real directamente en Visual Studio Code.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "Grupo3UPTFAING",
   "icon": "resources/icon.png",
   "engines": {
-    "vscode": "^1.80.0"
+    "vscode": "^1.95.0"
   },
   "categories": [
     "Other",
-    "Linters"
+    "Linters",
+    "Chat"
   ],
   "main": "./extension.js",
   "activationEvents": [
@@ -111,6 +112,55 @@
           "description": "Intervalo de actualización automática en segundos."
         }
       }
-    }
+    },
+    "chatParticipants": [
+      {
+        "id": "dbhealth.assistant",
+        "name": "dbhealth",
+        "fullName": "DB Health Monitor",
+        "description": "Asistente de solo lectura para consultar salud, métricas y alertas de tus bases MongoDB y Redis.",
+        "isSticky": true,
+        "commands": [
+          {
+            "name": "status",
+            "description": "Muestra el estado de salud y puntaje (0-100) de tus bases monitoreadas."
+          },
+          {
+            "name": "alerts",
+            "description": "Lista las alertas abiertas y su diagnóstico actual."
+          },
+          {
+            "name": "diagnose",
+            "description": "Analiza métricas y alertas recientes con Copilot para explicar la causa de un incidente."
+          }
+        ]
+      }
+    ],
+    "languageModelTools": [
+      {
+        "name": "dbhealth_get_databases_health",
+        "displayName": "DB Health: Consultar estado de bases de datos",
+        "modelDescription": "Obtiene en modo solo lectura el estado de salud (score 0-100), motor (MongoDB o Redis), errores recientes y métricas clave de todas las bases de datos monitoreadas del usuario en DB Health Monitor.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dbhealthStatus",
+        "userDescription": "Consulta el estado actual y métricas de tus bases de datos monitoreadas (solo lectura).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      {
+        "name": "dbhealth_get_open_alerts",
+        "displayName": "DB Health: Consultar alertas abiertas",
+        "modelDescription": "Obtiene en modo solo lectura la lista de alertas abiertas (warning o critical) en DB Health Monitor junto con el nombre de la instancia afectada y el diagnóstico del error.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dbhealthAlerts",
+        "userDescription": "Consulta las alertas activas en DB Health Monitor (solo lectura).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        }
+      }
+    ]
   }
 }
