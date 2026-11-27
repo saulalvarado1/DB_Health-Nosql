@@ -33,21 +33,24 @@ Extensión para Visual Studio Code que integra la observabilidad proactiva y el 
 
 ## 🚀 Instalación y Uso Rápido en VS Code
 
-### Opción 1: Probar en Modo Desarrollo (F5)
+### Opción 1: Desde Visual Studio Code Marketplace (Recomendado)
+La extensión está publicada oficialmente en el Marketplace de Visual Studio Code:
+* 🌐 **Enlace directo:** [DB Health Monitor en Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Grupo3UPTFAING.db-health-monitor-nosql)
+* O instálala desde el terminal / paleta de comandos:
+  ```bash
+  code --install-extension Grupo3UPTFAING.db-health-monitor-nosql
+  ```
+* O búscala en la pestaña **Extensions (`Ctrl + Shift + X`)** en VS Code escribiendo: `DB Health Monitor` o `Grupo3UPTFAING.db-health-monitor-nosql`.
+
+### Opción 2: Probar en Modo Desarrollo (F5)
 1. Abre la carpeta `vscode-extension/` en Visual Studio Code.
 2. Presiona `F5` (o selecciona *Run Extension* en el panel de depuración).
 3. Se abrirá una ventana de *Extension Development Host* con el monitor activo en la barra inferior y en la barra lateral.
 
-### Opción 2: Instalación Local en tu VS Code
-Para instalar la extensión de forma permanente en tu máquina:
+### Opción 3: Instalación Local manual (.vsix)
+Para instalar el paquete generado manualmente:
 ```bash
-# Copiar al directorio de extensiones de VS Code
-cp -r vscode-extension ~/.vscode/extensions/db-health-monitor-1.0.0
-```
-O empaquetar con `vsce`:
-```bash
-npx vsce package
-code --install-extension db-health-monitor-1.0.0.vsix
+code --install-extension vscode-extension/db-health-monitor-nosql-1.2.0.vsix
 ```
 
 ---
