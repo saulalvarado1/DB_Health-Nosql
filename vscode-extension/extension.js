@@ -285,6 +285,19 @@ class DBHealthTreeDataProvider {
 
     children.push(
       new DatabaseTreeItem(
+        '📈 Ver Gráfica de Tendencia en VS Code',
+        vscode.TreeItemCollapsibleState.None,
+        null,
+        {
+          command: 'dbhealth.showTrendChart',
+          title: 'Ver Gráfica de Tendencia',
+          arguments: [db]
+        }
+      )
+    );
+
+    children.push(
+      new DatabaseTreeItem(
         '🌐 Ver gráficos e historial en la web',
         vscode.TreeItemCollapsibleState.None,
         null,
@@ -411,6 +424,184 @@ function activate(context) {
     vscode.env.openExternal(vscode.Uri.parse(`${treeDataProvider.getBaseUrl()}/databases/${dbId}`));
   });
 
+  // Comando: Mostrar Gráfica de Tendencia Webview nativa dentro de VS Code
+  const showTrendChartCommand = vscode.commands.registerCommand('dbhealth.showTrendChart', async (targetDb) => {
+    let db = targetDb;
+    if (!db) {
+      if (treeDataProvider.databases.length === 0) {
+        vscode.window.showInformationMessage('DB Health Monitor: No hay bases de datos registradas.');
+        return;
+      }
+      const items = treeDataProvider.databases.map((d) => ({
+        label: `$(database) ${d.name}`,
+        description: `Score: ${d.score}/100 • ${d.engine.toUpperCase()}`,
+        db: d
+      }));
+      const selected = await vscode.window.showQuickPick(items, {
+        placeHolder: 'Selecciona la base de datos para ver su gráfica de salud'
+      });
+      if (!selected) return;
+      db = selected.db;
+    }
+
+    const panel = vscode.window.createWebviewPanel(
+      'dbhealthChart',
+      `📈 Tendencia: ${db.name}`,
+      vscode.ViewColumn.One,
+      { enableScripts: true }
+    );
+
+    const token = await treeDataProvider.getToken();
+    const apiUrl = treeDataProvider.getBaseUrl();
+    let history = [];
+    try {
+      history = await apiRequest(`${apiUrl}/api/v1/databases/${db.id}/history?range=1h`, 'GET', null, token);
+    } catch {
+      history = [];
+    }
+
+    const samples = Array.isArray(history) && history.length > 0 ? history : [
+      { score: db.score, evaluated_at: new Date().toLocaleTimeString() }
+    ];
+
+    const labelsJson = JSON.stringify(samples.map((s, i) => s.evaluated_at ? new Date(s.evaluated_at).toLocaleTimeString() : `#${i + 1}`));
+    const scoresJson = JSON.stringify(samples.map((s) => s.score ?? db.score ?? 100));
+    const engineColor = db.engine === 'redis' ? '#ef4444' : '#10b981';
+
+    panel.webview.html = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Tendencia de Salud - ${db.name}</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      padding: 24px;
+      color: var(--vscode-foreground, #ccc);
+      background-color: var(--vscode-editor-background, #1e1e1e);
+      margin: 0;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--vscode-panel-border, #333);
+      padding-bottom: 16px;
+      margin-bottom: 24px;
+    }
+    .title {
+      font-size: 22px;
+      font-weight: 600;
+      color: var(--vscode-editor-foreground, #fff);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      font-size: 13px;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      font-weight: 600;
+      background: ${db.score >= 80 ? 'rgba(16, 185, 129, 0.2)' : db.score >= 50 ? 'rgba(245, 158, 11, 0.2)' : 'rgba(239, 68, 68, 0.2)'};
+      color: ${db.score >= 80 ? '#34d399' : db.score >= 50 ? '#fbbf24' : '#f87171'};
+      border: 1px solid currentColor;
+    }
+    .chart-box {
+      background: var(--vscode-editorWidget-background, #252526);
+      border: 1px solid var(--vscode-widget-border, #3c3c3c);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    canvas {
+      width: 100% !important;
+      height: 280px !important;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 16px;
+      margin-top: 24px;
+    }
+    .stat-card {
+      background: var(--vscode-editorWidget-background, #252526);
+      border: 1px solid var(--vscode-widget-border, #3c3c3c);
+      border-radius: 8px;
+      padding: 16px;
+    }
+    .stat-label { font-size: 12px; opacity: 0.7; }
+    .stat-val { font-size: 20px; font-weight: 700; margin-top: 4px; color: ${engineColor}; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="header">
+    <div class="title">
+      <span>${db.engine === 'redis' ? '⚡' : '🍃'} ${db.name}</span>
+      <span class="badge">Score: ${db.score}/100 (${db.status ? db.status.toUpperCase() : 'OK'})</span>
+    </div>
+    <div style="font-size:12px; opacity:0.6;">Muestreo cada 30s • Rango: Última 1h</div>
+  </div>
+
+  <div class="chart-box">
+    <canvas id="healthChart"></canvas>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card">
+      <div class="stat-label">Motor NoSQL</div>
+      <div class="stat-val">${db.engine.toUpperCase()}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Último Health Score</div>
+      <div class="stat-val">${db.score}/100</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Muestras Analizadas</div>
+      <div class="stat-val">${samples.length} puntos</div>
+    </div>
+  </div>
+
+  <script>
+    const ctx = document.getElementById('healthChart').getContext('2d');
+    new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: ${labelsJson},
+        datasets: [{
+          label: 'Health Score (0-100)',
+          data: ${scoresJson},
+          borderColor: '${engineColor}',
+          backgroundColor: 'rgba(16, 185, 129, 0.1)',
+          fill: true,
+          tension: 0.35,
+          pointRadius: 4,
+          pointBackgroundColor: '${engineColor}'
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            min: 0,
+            max: 100,
+            grid: { color: 'rgba(255, 255, 255, 0.08)' }
+          },
+          x: {
+            grid: { display: false }
+          }
+        },
+        plugins: {
+          legend: { display: false }
+        }
+      }
+    });
+  </script>
+</body>
+</html>`;
+  });
+
   // Comando: QuickStatus
   const quickStatusCommand = vscode.commands.registerCommand('dbhealth.quickStatus', async () => {
     const token = await treeDataProvider.getToken();
@@ -458,6 +649,7 @@ function activate(context) {
     openDashboardCommand,
     createDatabaseCommand,
     openDatabaseDetailCommand,
+    showTrendChartCommand,
     quickStatusCommand
   );
 

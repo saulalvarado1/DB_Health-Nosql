@@ -67,6 +67,11 @@
       {
         "command": "dbhealth.quickStatus",
         "title": "DB Health: Mostrar Resumen de Salud"
+      },
+      {
+        "command": "dbhealth.showTrendChart",
+        "title": "DB Health: Ver Gráfica de Tendencia",
+        "icon": "$(graph-line)"
       }
     ],
     "menus": {
