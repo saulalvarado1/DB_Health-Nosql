@@ -4,7 +4,7 @@
 
 - **Total de clases documentadas:** `98`
 - **Total de propiedades / atributos anotados:** `361`
-- **Total de métodos:** `129`
+- **Total de métodos:** `130`
 
 ---
 
@@ -902,6 +902,7 @@
   - `__init__(bot_token: str, session_factory, is_global_bot: bool, cipher: CredentialsCipher | None) -> None`
   - `_get_cipher() -> CredentialsCipher`
   - `_is_database_authorized_for_chat(db: MonitoredDatabase | None, str_chat_id: str) -> bool`
+  - `_get_authorized_databases_for_chat(session: Session, str_chat_id: str) -> list[MonitoredDatabase]` — Devuelve las instancias vinculadas al chat y, en el bot global, las del mismo dueño.
   - `start_background() -> None` — Inicia el escucha interactivo en un hilo en segundo plano.
   - `stop() -> None`
   - `_run_loop() -> None`
