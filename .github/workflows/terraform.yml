@@ -28,7 +28,7 @@ jobs:
         with:
           terraform_version: 1.9.5
           terraform_wrapper: false
-      - run: terraform fmt -check -recursive && terraform init -backend=false -lockfile=readonly && terraform validate
+      - run: terraform fmt -check -recursive && terraform init -backend=false && terraform validate
       - name: Probar dos escenarios y calcular el presupuesto del plan base
         run: |
           terraform test -verbose -json > "$RUNNER_TEMP/plan.jsonl" || {
@@ -58,7 +58,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
           aws-region: us-east-1
-      - run: terraform init -backend=false -lockfile=readonly && terraform plan -input=false -no-color
+      - run: terraform init -backend=false && terraform plan -input=false -no-color
   provision:
     if: github.event_name == 'workflow_dispatch' && inputs.provision && github.ref == 'refs/heads/main'
     needs: test-plan
@@ -89,7 +89,7 @@ jobs:
           set -euo pipefail
           : "${STATE_BUCKET:?}" "${LOCK_TABLE:?}" "${TF_VAR_key_name:?}" "${TF_VAR_allowed_ssh_cidr:?}"
           printf '%s\n' 'terraform {' '  backend "s3" {}' '}' > backend.generated.tf
-          terraform init -lockfile=readonly -input=false -backend-config="bucket=$STATE_BUCKET" -backend-config="key=$STATE_KEY" -backend-config=region=us-east-1 -backend-config=encrypt=true -backend-config="dynamodb_table=$LOCK_TABLE"
+          terraform init -input=false -backend-config="bucket=$STATE_BUCKET" -backend-config="key=$STATE_KEY" -backend-config=region=us-east-1 -backend-config=encrypt=true -backend-config="dynamodb_table=$LOCK_TABLE"
           terraform plan -input=false -lock-timeout=3m -out="$RUNNER_TEMP/infra.tfplan"
           terraform apply -input=false "$RUNNER_TEMP/infra.tfplan"
           echo "Instancia aprovisionada: $(terraform output -raw instance_id)" >> "$GITHUB_STEP_SUMMARY"
