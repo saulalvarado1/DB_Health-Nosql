@@ -228,7 +228,6 @@ class TelegramBotListener:
             dbs = (
                 session.query(MonitoredDatabase)
                 .filter(
-                    MonitoredDatabase.is_enabled.is_(True),
                     MonitoredDatabase.telegram_notifications_enabled.is_(True),
                 )
                 .all()
@@ -283,13 +282,24 @@ class TelegramBotListener:
                             status_label = "Saludable"
 
                 engine_icon = "🍃" if db.engine_id == "mongodb" else "⚡"
+                if not db.is_enabled:
+                    status_icon = "⏸️"
+                    status_label = "Pausada"
                 lines.append(
                     f"{engine_icon} <b>{html.escape(db.name)}</b> ({db.engine_id.upper()})\n"
                     f"   Estado: {status_icon} <b>{score}/100</b> — {status_label}\n"
                 )
 
             lines.append("<i>Actualizado en tiempo real por DB Health Monitor Engine.</i>")
-            self._send_response(chat_id, "\n".join(lines))
+            markup = {
+                "inline_keyboard": [
+                    [
+                        {"text": "🔄 Actualizar", "callback_data": "cmd:status"},
+                        {"text": "🚨 Ver Alertas", "callback_data": "cmd:alerts"},
+                    ]
+                ]
+            }
+            self._send_response(chat_id, "\n".join(lines), reply_markup=markup)
 
     def _cmd_alerts(self, chat_id: int | str) -> None:
         with self._session_factory() as session:
@@ -297,7 +307,6 @@ class TelegramBotListener:
             dbs = (
                 session.query(MonitoredDatabase)
                 .filter(
-                    MonitoredDatabase.is_enabled.is_(True),
                     MonitoredDatabase.telegram_notifications_enabled.is_(True),
                 )
                 .all()
