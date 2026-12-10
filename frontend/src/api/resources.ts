@@ -1,6 +1,7 @@
 import type {
   AccessTokenResponse,
   AccountActivity,
+  LegacyActivity,
   UsagePeriod,
   UsageSummary,
   Alert,
@@ -103,6 +104,11 @@ export const adminApi = {
     const query = new URLSearchParams({ limit: String(params.limit), offset: String(params.offset),
       actor_email: params.actorEmail })
     return httpClient.get<AccountActivity[]>('/admin/accounts?' + query)
+  },
+  legacyActivity: (params: { limit: number; offset: number; actorEmail: string }) => {
+    const query = new URLSearchParams({ limit: String(params.limit), offset: String(params.offset) })
+    if (params.actorEmail) query.set('actor_email', params.actorEmail)
+    return httpClient.get<LegacyActivity>('/admin/legacy-activity?' + query)
   },
   auditLogs: (params?: { limit?: number; offset?: number; action?: string; actorId?: string; actorEmail?: string; channel?: string; result?: string }) => {
     const query = new URLSearchParams()

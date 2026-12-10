@@ -34,6 +34,7 @@ ACTIONS = {
     "export_health_report": "database.export",
     "list_audit_logs": "admin.events",
     "account_activity": "admin.accounts",
+    "legacy_activity": "admin.legacy",
 }
 READS = {"database.list", "database.read", "database.history", "threshold.read", "alert.list"}
 

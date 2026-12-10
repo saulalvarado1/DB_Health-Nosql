@@ -242,6 +242,7 @@ h1, h2, h3, p { margin-top: 0; }
 
 .notice { margin-bottom: 18px; padding: 12px 14px; border-radius: 5px; border: 1px solid; line-height: 1.45; }
 .notice--error { color: #fecaca; background: rgba(239, 68, 68, .08); border-color: rgba(239, 68, 68, .3); }
+.notice--info { color: var(--text); background: rgba(59, 130, 246, .08); border-color: rgba(59, 130, 246, .3); }
 .notice--success { color: #a7f3d0; background: rgba(16, 185, 129, .08); border-color: rgba(16, 185, 129, .3); }
 
 .loading-state, .empty-state { min-height: 180px; padding: 30px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--text-muted); }

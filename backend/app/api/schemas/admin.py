@@ -42,3 +42,31 @@ class AccountActivityResponse(BaseModel):
     created_at: datetime
     last_login: datetime | None
     login_count: int
+
+
+class LegacyEventResponse(BaseModel):
+    kind: str
+    occurred_at: datetime
+    actor_user_id: UUID
+    actor_email: str
+    resource_name: str | None
+    engine_id: str | None
+    detail: str | None
+
+
+class LegacyAccountResponse(BaseModel):
+    id: UUID
+    email: str
+    created_at: datetime
+    databases_added: int
+    first_database_at: datetime | None
+    last_database_at: datetime | None
+    samples_collected: int
+    last_sample_at: datetime | None
+    alerts_opened: int
+
+
+class LegacyActivityResponse(BaseModel):
+    audit_started_at: datetime | None
+    accounts: list[LegacyAccountResponse]
+    events: list[LegacyEventResponse]

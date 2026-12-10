@@ -48,6 +48,36 @@ export interface AuditLog {
   created_at: string
 }
 
+export type LegacyEventKind = 'account.registered' | 'database.added' | 'alert.opened'
+
+export interface LegacyEvent {
+  kind: LegacyEventKind
+  occurred_at: string
+  actor_user_id: string
+  actor_email: string
+  resource_name: string | null
+  engine_id: string | null
+  detail: string | null
+}
+
+export interface LegacyAccount {
+  id: string
+  email: string
+  created_at: string
+  databases_added: number
+  first_database_at: string | null
+  last_database_at: string | null
+  samples_collected: number
+  last_sample_at: string | null
+  alerts_opened: number
+}
+
+export interface LegacyActivity {
+  audit_started_at: string | null
+  accounts: LegacyAccount[]
+  events: LegacyEvent[]
+}
+
 export interface AccessTokenResponse {
   access_token: string
   token_type: 'bearer'

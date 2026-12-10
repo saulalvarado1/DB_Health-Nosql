@@ -64,3 +64,30 @@ it('permite filtrar por resultado y consultar los detalles de un evento', async 
   expect(auditLogs).toHaveBeenLastCalledWith(expect.objectContaining({ result: 'failure' }))
   expect(await screen.findByText(/1 activo/)).toBeVisible()
 })
+
+it('muestra la actividad previa reconstruida y filtra por usuario', async () => {
+  vi.spyOn(adminApi, 'auditLogs').mockResolvedValue([])
+  const legacy = vi.spyOn(adminApi, 'legacyActivity').mockResolvedValue({
+    audit_started_at: '2026-12-05T12:00:00Z',
+    accounts: [{
+      id: 'member-id', email: 'anterior@example.com', created_at: '2026-11-01T10:00:00Z', databases_added: 2,
+      first_database_at: '2026-11-02T10:00:00Z', last_database_at: '2026-11-04T10:00:00Z',
+      samples_collected: 120, last_sample_at: '2026-12-04T10:00:00Z', alerts_opened: 3,
+    }],
+    events: [{
+      kind: 'database.added', occurred_at: '2026-11-04T10:00:00Z', actor_user_id: 'member-id',
+      actor_email: 'anterior@example.com', resource_name: 'ventas', engine_id: 'mongodb', detail: null,
+    }],
+  })
+  renderAdmin()
+  await userEvent.click(screen.getByRole('button', { name: 'Actividad previa' }))
+  expect(await screen.findByText('Actividad reconstruida, no auditada.')).toBeVisible()
+  expect(screen.getByRole('cell', { name: 'Instancia agregada' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: 'ventas · MongoDB' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: '120' })).toBeVisible()
+  expect(legacy).toHaveBeenLastCalledWith({ limit: 26, offset: 0, actorEmail: '' })
+
+  await userEvent.type(screen.getByLabelText('Usuario'), 'anterior')
+  await userEvent.click(screen.getByRole('button', { name: 'Aplicar filtro' }))
+  expect(legacy).toHaveBeenLastCalledWith({ limit: 26, offset: 0, actorEmail: 'anterior' })
+})

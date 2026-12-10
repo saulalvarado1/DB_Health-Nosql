@@ -5,9 +5,15 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_admin, get_session
-from app.api.schemas.admin import AccountActivityResponse, AuditLogResponse, UsageSummaryResponse
+from app.api.schemas.admin import (
+    AccountActivityResponse,
+    AuditLogResponse,
+    LegacyActivityResponse,
+    UsageSummaryResponse,
+)
 from app.infrastructure.persistence.models import AuditLog, User
 from app.services.audit import AuditLogService
+from app.services.legacy_activity import LegacyActivityService
 
 router = APIRouter(prefix="/admin")
 
@@ -72,3 +78,21 @@ def account_activity(
     session: Session = Depends(get_session),
 ):
     return AuditLogService(session).accounts(limit=limit, offset=offset, email=actor_email)
+
+
+@router.get("/legacy-activity", response_model=LegacyActivityResponse)
+def legacy_activity(
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    actor_email: str | None = Query(default=None, max_length=320),
+    _: User = Depends(get_current_admin),
+    session: Session = Depends(get_session),
+):
+    """Actividad anterior a la bitácora, reconstruida desde fechas de otras tablas."""
+    service = LegacyActivityService(session)
+    cutoff = service.audit_start()
+    return {
+        "audit_started_at": cutoff,
+        "accounts": service.accounts(cutoff=cutoff) if offset == 0 else [],
+        "events": service.events(cutoff=cutoff, limit=limit, offset=offset, email=actor_email),
+    }
