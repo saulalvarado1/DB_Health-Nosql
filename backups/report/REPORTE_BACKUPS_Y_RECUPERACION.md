@@ -3,7 +3,7 @@
 **Institución:** Universidad Privada de Tacna (UPT) — Facultad de Ingeniería (EPIS)  
 **Curso:** SI-783 Base de Datos II  
 **Grupo:** Grupo 3  
-**Motor de Persistencia:** PostgreSQL 16 (Relacional en 3FN)  
+**Motor de Persistencia:** PostgreSQL 18 en producción; el workflow de CI de backups usa PostgreSQL 16 (Relacional en 3FN)  
 **Alcance:** Respaldos automáticos, políticas de retención, integridad criptográfica y prueba de restauración.  
 
 ---

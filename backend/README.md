@@ -97,6 +97,24 @@ Actualiza una regla con `PUT /api/v1/databases/{database_id}/thresholds/{metric_
 La primera personalización clona el perfil predeterminado para que el cambio no
 afecte a otras instancias del mismo usuario y motor.
 
+## Administración y auditoría
+
+Solo una cuenta con `is_admin = true` accede a estas rutas; el resto recibe `403`.
+La cuenta administradora se define con el ajuste `admin_user_email` de `app/core/config.py`
+(variable `ADMIN_USER_EMAIL`; `compose.yaml` no la pasa hoy a los contenedores, así que
+en Docker rige el valor por defecto).
+
+| Ruta | Uso |
+| :--- | :--- |
+| `GET /api/v1/admin/audit-logs` | Bitácora global, filtrable por acción, canal, resultado y usuario. |
+| `GET /api/v1/admin/accounts` | Cuentas con su fecha de registro, último inicio de sesión y número de inicios. |
+| `GET /api/v1/admin/usage-summary?period=today\|7d\|30d` | Usuarios que iniciaron sesión, accesos fallidos y pantallas más visitadas. |
+| `GET /api/v1/admin/legacy-activity` | Actividad anterior a la bitácora, reconstruida desde fechas de cuentas, instancias, muestras y alertas. |
+
+La bitácora (`audit_logs`) empezó vacía al aplicarse la migración `20261205_0008`.
+Lo anterior no tiene inicios de sesión, IP, navegador ni pantallas visitadas; la
+ruta `legacy-activity` lo marca como reconstruido y nunca expone URI ni credenciales.
+
 ## Pruebas de integración aisladas
 
 La forma recomendada de ejecutar todas las pruebas de integración es:

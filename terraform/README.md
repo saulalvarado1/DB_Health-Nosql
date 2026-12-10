@@ -20,7 +20,7 @@ El código de Terraform (`main.tf`) aprovisiona de forma automatizada:
   * Instala Docker Engine y Docker Compose Plugin.
   * Clona el repositorio del proyecto.
   * Genera contraseñas criptográficas seguras y claves Fernet mediante generadores aleatorios de Terraform (`random_password` y `random_id`).
-  * Construye y levanta los contenedores de PostgreSQL 16, Backend FastAPI, Worker y Frontend React.
+  * Construye y levanta los contenedores de PostgreSQL 18, Backend FastAPI, Worker y Frontend React.
 
 ---
 

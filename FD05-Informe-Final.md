@@ -29,7 +29,7 @@
 | Versión | Hecha por | Revisada por | Aprobada por | Fecha | Motivo |
 | :---: | :--- | :--- | :--- | :---: | :--- |
 | 1.0 | Grupo 3 (SAJAU) | Docente | Docente | 18/11/2026 | Primera versión consolidada |
-| 2.0 | Grupo 3 (SAJAU / ACER) | Grupo 3 | Docente | 10/12/2026 | Actualización final con 13 tablas 3FN, auditoría administrativa, endurecimiento de seguridad, VS Code v1.3.0 y 151 pruebas en verde |
+| 2.0 | Grupo 3 (SAJAU / ACER) | Grupo 3 | Docente | 10/12/2026 | Actualización final con 13 tablas 3FN, auditoría administrativa, endurecimiento de seguridad, VS Code v1.3.0 y 157 pruebas en verde |
 
 ---
 
@@ -52,7 +52,7 @@
 
 **DB Health Monitor (v1.0)** es una plataforma centralizada y multiusuario de observabilidad proactiva y diagnóstico determinista para **MongoDB** y **Redis**, desplegada en producción en **[https://dbhealth.alvarado1.tech](https://dbhealth.alvarado1.tech)**.
 
-El sistema opera de forma **100 % agentless** y de **estricta solo lectura**, normalizando **47 métricas técnicas** (20 de MongoDB y 27 de Redis) cada 30 segundos (configurable de 10 s a 86 400 s) en un **Puntaje de Salud determinista (`0–100`)** con explicaciones claras por métrica. Cuando ocurre una degradación, despacha alertas deduplicadas a **Telegram**, abre tickets automáticos en **GitHub Issues**, ofrece telemetría en vivo dentro de **Visual Studio Code** (`Grupo3UPTFAING.db-health-monitor-nosql v1.3.0` + participante `@dbhealth` en GitHub Copilot + Agent Skill) y registra trazabilidad global en el panel de **Actividad Administrativa**.
+El sistema opera de forma **100 % agentless** y de **estricta solo lectura**, normalizando **47 métricas técnicas** (20 de MongoDB y 27 de Redis) cada 30 segundos (configurable de 10 s a 86 400 s) en un **Puntaje de Salud determinista (`0–100`)** con explicaciones claras por métrica. Cuando ocurre una degradación, despacha alertas deduplicadas a **Telegram**, abre tickets automáticos en **GitHub Issues**, ofrece telemetría en vivo dentro de **Visual Studio Code** (`Grupo3UPTFAING.db-health-monitor-nosql v1.3.0` + participante `@dbhealth` en GitHub Copilot + Agent Skill) y registra trazabilidad global en el panel de **Actividad Administrativa**, que además reconstruye en la vista **Actividad previa** el uso anterior a la puesta en marcha de la bitácora.
 
 ---
 
@@ -65,7 +65,7 @@ El sistema opera de forma **100 % agentless** y de **estricta solo lectura**, no
 | **Concurrencia sin duplicación** | Planificación segura multi-worker sin alertas repetidas. | `SELECT ... FOR UPDATE OF monitoring_schedules SKIP LOCKED`, validación `lease_owner` e índice único parcial de alertas activas. | ✅ Cumplido |
 | **Seguridad Zero-Trust** | 0 exposición de secretos, defensa SSRF/OAuth/XSS y 0 escrituras en BD cliente. | Argon2id, Fernet, OAuth `aud` estricto, bloqueo SSRF/`unix://`, CSP sin `'unsafe-inline'` en `script-src`, forensics redactado y aislamiento multi-bot. | ✅ Cumplido |
 | **Reto de integraciones + VS Code** | Integrar >= 3 herramientas externas y/o extensión VS Code + skill/agente. | **4 integraciones activas** (Telegram, GitHub Issues, Google OAuth 2.0, VS Code Marketplace v1.3.0) + `@dbhealth` Copilot + Agent Skill. | ✅ Cumplido |
-| **Calidad automatizada** | Cobertura automatizada de backend, frontend, extensión y E2E. | **151 pruebas unitarias/lógicas en verde** (114 backend + 32 frontend + 5 VS Code) + integración real + E2E Playwright. | ✅ Cumplido |
+| **Calidad automatizada** | Cobertura automatizada de backend, frontend, extensión y E2E. | **157 pruebas unitarias/lógicas en verde** (119 backend + 33 frontend + 5 VS Code) + integración real + E2E Playwright. | ✅ Cumplido |
 
 ---
 
@@ -163,7 +163,7 @@ El esquema relacional cumple estrictamente la **Tercera Forma Normal (3FN)** y s
 ### 10.1 Conclusiones
 1. Se implementó y desplegó en producción **DB Health Monitor V1.0**, cumpliendo todos los requerimientos funcionales, no funcionales, de seguridad, base de datos 3FN e integraciones de SI-783 Base de Datos II.
 2. El modelo de 13 tablas en PostgreSQL junto con `SKIP LOCKED`, deduplicación parcial de alertas y auditoría global garantiza consistencia transaccional y trazabilidad completa.
-3. El endurecimiento de seguridad (OAuth `aud`, defensa SSRF/`unix://`, aislamiento multi-tenant en GitHub/Telegram, sanitización forense y CSP estricta) y las **151 pruebas automatizadas** en verde respaldan su operación confiable.
+3. El endurecimiento de seguridad (OAuth `aud`, defensa SSRF/`unix://`, aislamiento multi-tenant en GitHub/Telegram, sanitización forense y CSP estricta) y las **157 pruebas automatizadas** en verde respaldan su operación confiable.
 
 ### 10.2 Recomendaciones
 1. Configurar la rotación periódica de `CREDENTIALS_ENCRYPTION_KEY` y almacenamiento externo (S3/object storage) para los respaldos diarios.

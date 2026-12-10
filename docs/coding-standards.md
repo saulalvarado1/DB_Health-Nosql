@@ -62,7 +62,7 @@ Este documento establece las directrices, convenciones y estándares de codifica
 
 ---
 
-## 4. Estándar de Programación para el Frontend (React 18 / TypeScript / Vite)
+## 4. Estándar de Programación para el Frontend (React 19 / TypeScript / Vite)
 
 ### 4.1 Tipado Estricto
 - TypeScript configurado con `"strict": true`.
@@ -82,7 +82,7 @@ Este documento establece las directrices, convenciones y estándares de codifica
 
 ---
 
-## 5. Estándar de Base de Datos (PostgreSQL 16)
+## 5. Estándar de Base de Datos (PostgreSQL 18)
 
 1. **Normalización:** Esquema diseñado rigurosamente en **Tercera Forma Normal (3FN)**.
 2. **Convención de Nomenclatura:**

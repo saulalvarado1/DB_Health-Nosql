@@ -107,7 +107,7 @@ Sin embargo, los equipos pequeños, startups y entornos académicos enfrentan **
 ### 4.1 Factibilidad Técnica
 El proyecto es plenamente factible técnicamente:
 - Utiliza protocolos nativos oficiales de solo lectura (`serverStatus`/`ping` en MongoDB; `INFO`/`PING`/`SLOWLOG` en Redis) sin instalar software en los servidores monitoreados.
-- La arquitectura de **Monolito Modular** separa rutas, servicios, repositorios y conectores, permitiendo mantener 151 pruebas automatizadas con tiempos de ejecución inferiores a 30 segundos.
+- La arquitectura de **Monolito Modular** separa rutas, servicios, repositorios y conectores, permitiendo mantener 157 pruebas automatizadas con tiempos de ejecución inferiores a 30 segundos.
 - Todos los componentes están contenerizados con imágenes multi-stage no-root y despliegue reproducible vía Docker Compose y Terraform.
 
 ### 4.2 Factibilidad Económica

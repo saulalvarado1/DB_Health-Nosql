@@ -3,7 +3,7 @@
 
 [![CI Status](https://img.shields.io/badge/CI-GitHub_Actions_Passing-2ea44f?style=for-the-badge&logo=githubactions&logoColor=white)](#pipeline-de-cicd-y-automatización)
 [![Release](https://img.shields.io/badge/Release-v1.0.0-0284c7?style=for-the-badge&logo=github&logoColor=white)](#módulos-del-sistema)
-[![Database](https://img.shields.io/badge/PostgreSQL-16_(3FN)-336791?style=for-the-badge&logo=postgresql&logoColor=white)](#modelo-de-datos-relacional-en-3fn)
+[![Database](https://img.shields.io/badge/PostgreSQL-18_(3FN)-336791?style=for-the-badge&logo=postgresql&logoColor=white)](#modelo-de-datos-relacional-en-3fn)
 [![Backend](https://img.shields.io/badge/FastAPI-Python_3.13-009688?style=for-the-badge&logo=fastapi&logoColor=white)](#arquitectura-de-software)
 [![Frontend](https://img.shields.io/badge/React_19-TypeScript-61dafb?style=for-the-badge&logo=react&logoColor=black)](#arquitectura-de-software)
 [![Docker](https://img.shields.io/badge/Docker-Compose_Ready-2496ed?style=for-the-badge&logo=docker&logoColor=white)](#despliegue-reproducible)
@@ -36,6 +36,7 @@
 2. **Score de Salud Determinista (0 a 100):** Consolida 47 métricas técnicas en un indicador de salud comprensible en 3 segundos (`Saludable: 80-100`, `Advertencia: 50-79`, `Crítico: 0-49`), con explicaciones legibles de causas de penalización.
 3. **Alertamiento Proactivo vía Telegram Bot:** Envía notificaciones instantáneas push a los dispositivos móviles de guardia ante caídas de conexión o violación de umbrales, con control inteligente de duplicados.
 4. **Seguridad Zero-Trust:** Cifrado simétrico en reposo con **AES-128 Fernet** para cadenas de conexión, hasheo de contraseñas de usuarios con **Argon2id** y autenticación stateless con **JWT**.
+5. **Panel de Administración y Auditoría:** Bitácora global de accesos y acciones (IP, canal, navegador y dispositivo), resumen de uso por período, historial por cuenta y una vista de **Actividad previa** que reconstruye, a partir de fechas ya guardadas, el uso anterior a la puesta en marcha de la bitácora.
 
 ---
 
@@ -60,11 +61,11 @@ El sistema está estructurado como un **Monolito Modular** de alto rendimiento, 
 
 ```mermaid
 graph TD
-    User["👤 Usuario / DBA"] -->|HTTPS / WSS| Nginx["🌐 Nginx Web Proxy (Puerto 8080)"]
+    User["👤 Usuario / DBA"] -->|HTTPS| Nginx["🌐 Nginx Web Proxy (Puerto 8080)"]
     Nginx -->|Sirve SPA estática| ReactApp["⚛️ React 19 + TypeScript SPA"]
     Nginx -->|Redirige /api/v1| FastAPI["⚡ Backend API (FastAPI / Python 3.13)"]
     
-    FastAPI -->|Autenticación & Consultas| PostgreSQL[("🐘 PostgreSQL 16 (Plataforma 3FN)")]
+    FastAPI -->|Autenticación & Consultas| PostgreSQL[("🐘 PostgreSQL 18 (Plataforma 3FN)")]
     
     subgraph "Worker de Monitoreo Autónomo"
         Worker["🔄 Background Worker (Python 3.13)"]
@@ -104,7 +105,7 @@ graph TB
             ReactStatic["📦 Frontend SPA Assets\n(React 19 / HTML5 / JS)"]
             FastAPIApp["⚡ Backend REST API\n(Python 3.13 / Uvicorn :8000)"]
             WorkerProcess["🔄 Background Worker\n(Daemon Python 3.13)"]
-            PostgreSQLDB[("🐘 PostgreSQL 16 Service\n(:5432 - Persistencia 3FN)")]
+            PostgreSQLDB[("🐘 PostgreSQL 18 Service\n(:5432 - Persistencia 3FN)")]
             StorageVolume[("💾 Docker Volume\n/var/lib/postgresql/data")]
         end
     end
@@ -210,7 +211,7 @@ classDiagram
 
 ### 4. Diagrama de Entidad-Relación (ERD 3FN)
 
-PostgreSQL 16 almacena la configuración de la plataforma, usuarios, catálogos, historial de métricas y alertas. Cumple estrictamente la **Tercera Forma Normal (3FN)**:
+PostgreSQL 18 almacena la configuración de la plataforma, usuarios, catálogos, historial de métricas y alertas. Cumple estrictamente la **Tercera Forma Normal (3FN)**:
 
 ```mermaid
 erDiagram
@@ -246,8 +247,8 @@ Para la especificación exhaustiva columna por columna, tipos de datos SQL, rest
 
 | Módulo / Directorio | Descripción y Propósito | Estado / Rúbrica |
 | :--- | :--- | :---: |
-| [`backend/`](backend/) | API REST en FastAPI, worker de fondo, auditoría administrativa y modelos de dominio. | ✅ Verificado (114 tests) |
-| [`frontend/`](frontend/) | Interfaz gráfica SPA en React 19, TypeScript 5.9, Vitest y gráficos SVG. | ✅ Verificado (32 tests) |
+| [`backend/`](backend/) | API REST en FastAPI, worker de fondo, auditoría administrativa y modelos de dominio. | ✅ Verificado (119 tests) |
+| [`frontend/`](frontend/) | Interfaz gráfica SPA en React 19, TypeScript 5.9, Vitest y gráficos SVG. | ✅ Verificado (33 tests) |
 | [`terraform/`](terraform/) | Infraestructura como Código (IaC) en AWS y [Estimación de Costos](terraform/COSTOS_ESTIMACION.md). | ✅ Aprovisionable |
 | [`liquibase/`](liquibase/) | Control de versiones de la BD con 8 changelogs XML y [Reporte Técnico](liquibase/report/REPORTE_MIGRACIONES_LIQUIBASE.md). | ✅ Versionado |
 | [`backups/`](backups/) | Scripts automatizados de backup (`pg_dump`), verificación SHA-256 y [Plan DRP](backups/report/REPORTE_BACKUPS_Y_RECUPERACION.md). | ✅ Probado (<5s RTO) |

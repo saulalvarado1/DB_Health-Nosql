@@ -15,7 +15,10 @@ liquibase/
 │   ├── 02-insert-initial-seeds.xml           # Semillas de motores y métricas base
 │   ├── 03-expand-metric-catalog.xml          # Ampliación a 47 métricas
 │   ├── 04-add-alert-deduplication.xml        # Deduplicación de alertas
-│   └── 05-add-telegram-notification-columns.xml # Notificaciones Telegram
+│   ├── 05-add-telegram-notification-columns.xml # Notificaciones Telegram
+│   ├── 06-add-github-issues-columns.xml      # Integración con GitHub Issues
+│   ├── 07-add-admin-audit-logs.xml           # Rol administrador y bitácora (audit_logs)
+│   └── 08-add-audit-origin-columns.xml       # Origen de eventos: IP, canal, navegador
 ├── report/
 │   ├── REPORTE_MIGRACIONES_LIQUIBASE.md      # Informe técnico formal
 │   └── liquibase-execution-report.html       # Reporte visual interactivo HTML

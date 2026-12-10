@@ -64,7 +64,7 @@ Este documento especifica de forma verificable los **Requerimientos Funcionales 
 | **RF-10** | **Integración bidireccional con Telegram Bot API:** Enviar alertas (`warning`, `critical`, `recovery`), probar envío (`/telegram-test`) y responder comandos `/status`, `/alerts`, `/ping`, `/help` y botones `status:` / `ack:`. | Exige `telegram_notifications_enabled = TRUE`, valida formato de `chat_id`, aísla cada bot listener por su token y controla bot compartido vía `ALLOW_SHARED_TELEGRAM_BOT`. |
 | **RF-11** | **Integración con GitHub Issues API:** Crear tickets automáticos ante alertas críticas y soportar prueba manual (`/github-issue-test`). | Normaliza URLs/repos `owner/repo`, cifra PAT por instancia y restringe el `GITHUB_TOKEN` global solo a admins sobre el repo del sistema. |
 | **RF-12** | **Extensión oficial de Visual Studio Code + Copilot + Agent Skill:** Mostrar salud en Status Bar y Activity Bar, graficar tendencia en Webview seguro y exponer `@dbhealth` (`/status`, `/alerts`, `/diagnose`) y 2 LM Tools de solo lectura. | Webview con escape HTML y CSP con `nonce`; serie histórica usando `collected_at`/`health_score`; `autoRefreshSeconds` configurable; skill en `.vscode/skills/dbhealth.md`. |
-| **RF-13** | **Auditoría global y panel administrativo:** Registrar eventos de autenticación, visitas, CRUD y comandos en `audit_logs` con IP/canal/navegador/dispositivo/resultado y consultarlos en `/admin/activity`. | Endpoints `/api/v1/admin/*` protegidos por `get_current_admin` (`403` para usuarios regulares). |
+| **RF-13** | **Auditoría global y panel administrativo:** Registrar eventos de autenticación, visitas, CRUD y comandos en `audit_logs` con IP/canal/navegador/dispositivo/resultado y consultarlos en `/admin/activity`. | Endpoints `/api/v1/admin/*` protegidos por `get_current_admin` (`403` para usuarios regulares). La vista **Actividad previa** (`GET /api/v1/admin/legacy-activity`) reconstruye el uso anterior a la bitácora desde fechas de cuentas, instancias, muestras y alertas, sin exponer URI ni credenciales. |
 
 ---
 
@@ -78,7 +78,7 @@ Este documento especifica de forma verificable los **Requerimientos Funcionales 
 | **RNF-04** | **Concurrencia y escalabilidad del worker** | Reserva atómica con `SELECT ... FOR UPDATE OF monitoring_schedules SKIP LOCKED`, validación de `lease_owner` y commits previos a I/O externo. |
 | **RNF-05** | **Integridad de datos (3FN)** | Esquema PostgreSQL de 13 tablas en 3FN gestionado por migraciones versionadas (Alembic + Liquibase). |
 | **RNF-06** | **Recuperación ante desastres (DRP)** | Respaldos automáticos `pg_dump -Fc` con verificación SHA-256, retención de 7 días y RTO verificado **< 5 segundos**. |
-| **RNF-07** | **Mantenibilidad y calidad de código** | Estándar de programación documentado ([docs/coding-standards.md](docs/coding-standards.md)), Ruff + ESLint + TypeScript estricto con 0 errores y **151 pruebas automatizadas** en CI. |
+| **RNF-07** | **Mantenibilidad y calidad de código** | Estándar de programación documentado ([docs/coding-standards.md](docs/coding-standards.md)), Ruff + ESLint + TypeScript estricto con 0 errores y **157 pruebas automatizadas** en CI. |
 | **RNF-08** | **Usabilidad y respuesta** | SPA responsiva (desktop y móvil), auto-actualización consciente de visibilidad de pestaña y timeouts HTTP acotados (15 s frontend / 5 s conectores). |
 
 *(Detalle ampliado en [docs/non-functional-requirements.md](docs/non-functional-requirements.md)).*

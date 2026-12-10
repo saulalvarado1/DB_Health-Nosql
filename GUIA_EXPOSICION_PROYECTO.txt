@@ -4,7 +4,7 @@
 ================================================================================
 Proyecto: DB Health Monitor (v1.0)
 Institución: Universidad Privada de Tacna (UPT) - Facultad de Ingeniería (EPIS)
-Tecnologías Core: FastAPI (Python 3.13), React 18, PostgreSQL 16, Docker, Redis, MongoDB
+Tecnologías Core: FastAPI (Python 3.13), React 19, PostgreSQL 18, Docker, Redis, MongoDB
 ================================================================================
 
 ÍNDICE GENERAL:
@@ -181,7 +181,7 @@ BACKEND:
 - Redis-py: Cliente oficial y optimizado para comunicación con instancias Redis.
 
 FRONTEND:
-- React 18: Biblioteca líder para la construcción de interfaces de usuario declarativas
+- React 19: Biblioteca líder para la construcción de interfaces de usuario declarativas
   y reactivas basadas en componentes.
 - TypeScript: Agrega tipado estático estricto a JavaScript, reduciendo un 80% de
   los errores de ejecución en el navegador y asegurando contratos sólidos con la API.
@@ -191,7 +191,7 @@ FRONTEND:
 - Lucide React: Set de iconografía técnica moderna y accesible.
 
 ALMACENAMIENTO INTERNO:
-- PostgreSQL 16: Motor de base de datos relacional de nivel corporativo que almacena
+- PostgreSQL 18: Motor de base de datos relacional de nivel corporativo que almacena
   usuarios, configuraciones, catálogos, historial de métricas y alertas.
   Nota clave: PostgreSQL almacena la plataforma misma; NO es una base monitorizada en V1.
 
@@ -397,7 +397,7 @@ RENDIMIENTO Y ESCALABILIDAD:
 ================================================================================
 
 El proyecto cuenta con una cobertura integral de pruebas automatizadas:
-- Backend: 55 pruebas automatizadas (unitarias, servicios, repositorios, controladores,
+- Backend: 119 pruebas automatizadas (unitarias, servicios, repositorios, controladores,
   cifrado y workers) ejecutadas con Pytest con 100% de éxito.
 - Frontend: Pruebas unitarias de componentes con Vitest y pruebas de integración
   con validación de renderizado y flujos de usuario.

@@ -3,7 +3,7 @@
 **Institución:** Universidad Privada de Tacna (UPT) — Facultad de Ingeniería (EPIS)  
 **Curso:** SI-783 Base de Datos II  
 **Grupo:** Grupo 3  
-**Motor de Persistencia:** PostgreSQL 16 (Relacional en Tercera Forma Normal - 3FN)  
+**Motor de Persistencia:** PostgreSQL 18 en producción; el workflow de CI de Liquibase usa PostgreSQL 16 (Relacional en Tercera Forma Normal - 3FN)  
 **Herramienta de Control de Cambios:** Liquibase Community v4.27  
 
 ---
@@ -42,7 +42,7 @@ Al ejecutarse Liquibase contra la base de datos `db_health_monitor`, se crean au
 
 ## 3. Matriz de Changesets Implementados
 
-El Changelog Maestro (`changelog/db.changelog-master.xml`) orquesta 5 fases secuenciales:
+El Changelog Maestro (`changelog/db.changelog-master.xml`) orquesta 8 changelogs secuenciales con 15 changesets en total:
 
 | ID del ChangeSet | Archivo | Entidades Afectadas | Tipo de Cambio | Estrategia de Rollback |
 | :--- | :--- | :--- | :--- | :--- |
@@ -58,6 +58,9 @@ El Changelog Maestro (`changelog/db.changelog-master.xml`) orquesta 5 fases secu
 | **`03-expand-metric-catalog-batch2`** | `03-expand-metric-catalog.xml` | `metric_definitions` | Agrega 27 métricas avanzadas (cursores, replicación, pubsub). | `DELETE WHERE code IN (...);` |
 | **`04-add-alert-deduplication`** | `04-add-alert-deduplication.xml` | `alerts` | Columna `deduplication_key` e índice parcial único. | `DROP INDEX ...; ALTER TABLE DROP COLUMN;` |
 | **`05-add-telegram-notification-columns`** | `05-add-telegram-notification-columns.xml` | `monitored_databases` | Agrega columnas para bots de Telegram. | `ALTER TABLE DROP COLUMN ...;` |
+| **`06-add-github-issues-columns`** | `06-add-github-issues-columns.xml` | `monitored_databases` | Agrega la configuración cifrada de GitHub Issues por instancia. | `ALTER TABLE DROP COLUMN ...;` |
+| **`07-add-admin-role-and-audit-logs`** | `07-add-admin-audit-logs.xml` | `users`, `audit_logs` | Rol de administrador (`is_admin`) y bitácora global de auditoría (tabla 13). | `DROP TABLE audit_logs; ALTER TABLE users DROP COLUMN is_admin;` |
+| **`08-add-audit-origin-columns`** | `08-add-audit-origin-columns.xml` | `audit_logs` | Origen observado de cada evento: IP, canal, navegador, dispositivo y resultado. | `ALTER TABLE audit_logs DROP COLUMN ...;` |
 
 ---
 
@@ -110,6 +113,8 @@ ORDER BY orderexecuted ASC;
 ```
 
 **Resultado:** 12 changesets aplicados en estado `EXECUTED`, con 0 errores y bloqueo liberado.
+
+> **Nota de actualización:** la salida de consola y el resultado anteriores corresponden a la ejecución registrada con los changelogs `01` a `05` (12 changesets). Los changelogs `06`, `07` y `08` añaden 3 changesets más, por lo que una base nueva actualizada con el changelog maestro actual debe mostrar **15** filas en `databasechangelog`.
 
 ---
 
