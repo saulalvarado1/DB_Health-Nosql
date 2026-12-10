@@ -8,6 +8,7 @@ from app.api.dependencies import get_current_user, get_session
 from app.api.schemas.alerts import AlertResponse
 from app.infrastructure.persistence.models import User
 from app.services.alerts import AlertManagementService
+from app.services.audit import record_audit
 
 router = APIRouter(prefix="/alerts")
 
@@ -31,4 +32,12 @@ def acknowledge_alert(
     session: Session = Depends(get_session),
 ) -> AlertResponse:
     alert = AlertManagementService(session).acknowledge(alert_id, current_user.id)
+    record_audit(
+        session,
+        actor_user_id=current_user.id,
+        action="alert.acknowledge",
+        resource_type="alert",
+        resource_id=str(alert.id),
+    )
+    session.commit()
     return AlertResponse.model_validate(alert)

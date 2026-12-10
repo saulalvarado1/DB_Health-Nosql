@@ -31,12 +31,16 @@ def test_telegram_bot_status_isolates_user_databases() -> None:
     db_user_1.id = uuid4()
     db_user_1.name = "MongoDB_User1"
     db_user_1.engine_id = "mongodb"
+    db_user_1.telegram_notifications_enabled = True
+    db_user_1.telegram_bot_token_encrypted = None
     db_user_1.telegram_chat_id = "111111"
 
     db_user_2 = MagicMock(spec=MonitoredDatabase)
     db_user_2.id = uuid4()
     db_user_2.name = "Redis_User2"
     db_user_2.engine_id = "redis"
+    db_user_2.telegram_notifications_enabled = True
+    db_user_2.telegram_bot_token_encrypted = None
     db_user_2.telegram_chat_id = "222222"
 
     mock_session = MagicMock()
@@ -77,6 +81,8 @@ def test_telegram_bot_alerts_isolates_user_alerts() -> None:
     db_user_1 = MagicMock(spec=MonitoredDatabase)
     db_user_1.id = uuid4()
     db_user_1.name = "MongoDB_User1"
+    db_user_1.telegram_notifications_enabled = True
+    db_user_1.telegram_bot_token_encrypted = None
     db_user_1.telegram_chat_id = "111111"
 
     alert_1 = MagicMock(spec=Alert)
@@ -116,6 +122,8 @@ def test_telegram_bot_handles_status_callback_query_for_owned_database() -> None
     db_obj.id = db_id
     db_obj.name = "ejemplo redis"
     db_obj.engine_id = "redis"
+    db_obj.telegram_notifications_enabled = True
+    db_obj.telegram_bot_token_encrypted = None
     db_obj.telegram_chat_id = "1883088968"
 
     sample_obj = MagicMock()
@@ -153,3 +161,86 @@ def test_telegram_bot_handles_status_callback_query_for_owned_database() -> None
     assert "ejemplo redis" in reply_text
     assert "100/100" in reply_text
     assert "Saludable" in reply_text
+
+
+def test_telegram_bot_denies_disabled_notifications_and_enforces_bot_token_isolation() -> None:
+    from app.core.secrets import CredentialsCipher
+
+    cipher = CredentialsCipher("MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
+
+    db_global = MagicMock(spec=MonitoredDatabase)
+    db_global.id = uuid4()
+    db_global.name = "GlobalDB"
+    db_global.engine_id = "redis"
+    db_global.telegram_notifications_enabled = True
+    db_global.telegram_bot_token_encrypted = None
+    db_global.telegram_chat_id = "111111"
+
+    db_disabled = MagicMock(spec=MonitoredDatabase)
+    db_disabled.id = uuid4()
+    db_disabled.name = "DisabledDB"
+    db_disabled.engine_id = "mongodb"
+    db_disabled.telegram_notifications_enabled = False
+    db_disabled.telegram_bot_token_encrypted = None
+    db_disabled.telegram_chat_id = "111111"
+
+    db_custom_bot = MagicMock(spec=MonitoredDatabase)
+    db_custom_bot.id = uuid4()
+    db_custom_bot.name = "CustomBotDB"
+    db_custom_bot.engine_id = "mongodb"
+    db_custom_bot.telegram_notifications_enabled = True
+    db_custom_bot.telegram_bot_token_encrypted = cipher.encrypt("custom-bot-token-A")
+    db_custom_bot.telegram_chat_id = "111111"
+
+    # Listener de bot personalizado NO debe ver GlobalDB ni DisabledDB
+    custom_listener = TelegramBotListener(
+        bot_token="custom-bot-token-A",
+        is_global_bot=False,
+        cipher=cipher,
+    )
+    assert custom_listener._is_database_authorized_for_chat(db_custom_bot, "111111") is True
+    assert custom_listener._is_database_authorized_for_chat(db_global, "111111") is False
+    assert custom_listener._is_database_authorized_for_chat(db_disabled, "111111") is False
+
+    # Listener de otro bot personalizado NO debe ver CustomBotDB
+    other_listener = TelegramBotListener(
+        bot_token="custom-bot-token-B",
+        is_global_bot=False,
+        cipher=cipher,
+    )
+    assert other_listener._is_database_authorized_for_chat(db_custom_bot, "111111") is False
+
+    # Listener global solo ve GlobalDB (habilitada sin token propio), no CustomBotDB ni DisabledDB
+    global_listener = TelegramBotListener(
+        bot_token="global-bot-token",
+        is_global_bot=True,
+        cipher=cipher,
+    )
+    assert global_listener._is_database_authorized_for_chat(db_global, "111111") is True
+    assert global_listener._is_database_authorized_for_chat(db_custom_bot, "111111") is False
+    assert global_listener._is_database_authorized_for_chat(db_disabled, "111111") is False
+
+
+def test_telegram_bot_ack_callback_hides_internal_exception_details() -> None:
+    listener = TelegramBotListener(bot_token="test_token")
+    mock_answer = MagicMock()
+    listener._answer_callback_query = mock_answer  # type: ignore[method-assign]
+    listener._record_command = MagicMock()  # type: ignore[method-assign]
+
+    mock_session = MagicMock()
+    mock_session.__enter__.return_value = mock_session
+    mock_session.query.side_effect = RuntimeError("internal sqlalchemy secret traceback")
+    listener._session_factory = MagicMock(return_value=mock_session)
+
+    listener._handle_callback_query(
+        {
+            "id": "cb-err",
+            "data": f"ack:{uuid4()}",
+            "message": {"chat": {"id": 111111}},
+        }
+    )
+
+    mock_answer.assert_called_once()
+    reply = mock_answer.call_args[0][1]
+    assert "sqlalchemy" not in reply
+    assert "No fue posible reconocer" in reply

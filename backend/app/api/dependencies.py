@@ -1,10 +1,11 @@
 from collections.abc import Generator
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db_session
+from app.api.access_audit import audit_request
+from app.core.database import SessionLocal
 from app.core.security import decode_access_token
 from app.domain.errors import AuthenticationError
 from app.infrastructure.persistence.models import User
@@ -13,8 +14,9 @@ from app.infrastructure.repositories.users import UserRepository
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def get_session() -> Generator[Session, None, None]:
-    yield from get_db_session()
+def get_session(request: Request) -> Generator[Session, None, None]:
+    with SessionLocal() as session, audit_request(request, session):
+        yield session
 
 
 def get_current_user(
@@ -44,4 +46,14 @@ def get_current_user(
             detail="El usuario de este token no está disponible.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    session.info["audit_actor"] = user.id
     return user
+
+
+def get_current_admin(current_user: User = Depends(get_current_user)) -> User:
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Se requiere una cuenta administradora.",
+        )
+    return current_user

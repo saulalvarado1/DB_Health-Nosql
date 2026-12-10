@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import html
 import logging
 import threading
@@ -10,8 +11,10 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.database import SessionLocal
+from app.core.secrets import CredentialsCipher
 from app.core.time import format_peru_time
 from app.infrastructure.persistence.models import (
     Alert,
@@ -19,6 +22,7 @@ from app.infrastructure.persistence.models import (
     MetricSample,
     MonitoredDatabase,
 )
+from app.services.audit import record_audit
 
 logger = logging.getLogger(__name__)
 TELEGRAM_API_BASE = "https://api.telegram.org"
@@ -27,12 +31,46 @@ TELEGRAM_API_BASE = "https://api.telegram.org"
 class TelegramBotListener:
     """Escucha comandos de usuarios en Telegram y responde en tiempo real."""
 
-    def __init__(self, bot_token: str, session_factory=SessionLocal) -> None:
+    def __init__(
+        self,
+        bot_token: str,
+        session_factory=SessionLocal,
+        *,
+        is_global_bot: bool = True,
+        cipher: CredentialsCipher | None = None,
+    ) -> None:
         self._bot_token = bot_token.strip()
         self._session_factory = session_factory
+        self._is_global_bot = is_global_bot
+        self._cipher = cipher
         self._last_update_id = 0
         self._is_running = False
         self._thread: threading.Thread | None = None
+
+    def _get_cipher(self) -> CredentialsCipher:
+        if self._cipher is None:
+            self._cipher = CredentialsCipher()
+        return self._cipher
+
+    def _is_database_authorized_for_chat(
+        self, db: MonitoredDatabase | None, str_chat_id: str
+    ) -> bool:
+        if db is None:
+            return False
+        if not bool(db.telegram_notifications_enabled):
+            return False
+        if not db.telegram_chat_id or str(db.telegram_chat_id).strip() != str_chat_id:
+            return False
+
+        encrypted_token = db.telegram_bot_token_encrypted
+        if isinstance(encrypted_token, str) and encrypted_token.strip():
+            try:
+                decrypted = self._get_cipher().decrypt(encrypted_token).strip()
+            except (ValueError, TypeError):
+                return False
+            return bool(decrypted) and hmac.compare_digest(decrypted, self._bot_token)
+
+        return self._is_global_bot
 
     def start_background(self) -> None:
         """Inicia el escucha interactivo en un hilo en segundo plano."""
@@ -114,6 +152,16 @@ class TelegramBotListener:
         except Exception as err:  # noqa: BLE001
             logger.warning("Fallo al responder callback query en Telegram: %s", err)
 
+    def _record_command(self, name: str) -> None:
+        with self._session_factory() as session:
+            session.info["audit_origin"] = {"channel": "telegram"}
+            try:
+                record_audit(session, actor_user_id=None, action="telegram.command",
+                             resource_type="command", resource_id=name, result="received")
+                session.commit()
+            except SQLAlchemyError:
+                logger.warning("No se pudo registrar el comando de Telegram.")
+
     def _handle_message(self, message: dict[str, Any]) -> None:
         text = message.get("text", "").strip()
         chat = message.get("chat", {})
@@ -124,12 +172,16 @@ class TelegramBotListener:
         command = text.split()[0].lower()
 
         if command in {"/start", "/help", "ayuda"}:
+            self._record_command("help")
             self._cmd_help(chat_id)
         elif command in {"/status", "/estado", "estado"}:
+            self._record_command("status")
             self._cmd_status(chat_id)
         elif command in {"/alerts", "/alertas", "alertas"}:
+            self._record_command("alerts")
             self._cmd_alerts(chat_id)
         elif command in {"/ping", "ping"}:
+            self._record_command("ping")
             self._cmd_ping(chat_id)
         else:
             self._send_response(
@@ -174,12 +226,16 @@ class TelegramBotListener:
         with self._session_factory() as session:
             str_chat_id = str(chat_id).strip()
             dbs = (
-                session.query(MonitoredDatabase).filter(MonitoredDatabase.is_enabled.is_(True)).all()
+                session.query(MonitoredDatabase)
+                .filter(
+                    MonitoredDatabase.is_enabled.is_(True),
+                    MonitoredDatabase.telegram_notifications_enabled.is_(True),
+                )
+                .all()
             )
 
             user_dbs = [
-                d for d in dbs
-                if d.telegram_chat_id and str(d.telegram_chat_id).strip() == str_chat_id
+                d for d in dbs if self._is_database_authorized_for_chat(d, str_chat_id)
             ]
 
             if not user_dbs:
@@ -236,12 +292,16 @@ class TelegramBotListener:
         with self._session_factory() as session:
             str_chat_id = str(chat_id).strip()
             dbs = (
-                session.query(MonitoredDatabase).filter(MonitoredDatabase.is_enabled.is_(True)).all()
+                session.query(MonitoredDatabase)
+                .filter(
+                    MonitoredDatabase.is_enabled.is_(True),
+                    MonitoredDatabase.telegram_notifications_enabled.is_(True),
+                )
+                .all()
             )
 
             user_dbs = [
-                d for d in dbs
-                if d.telegram_chat_id and str(d.telegram_chat_id).strip() == str_chat_id
+                d for d in dbs if self._is_database_authorized_for_chat(d, str_chat_id)
             ]
 
             if not user_dbs:
@@ -289,7 +349,7 @@ class TelegramBotListener:
     def _cmd_database_status(self, chat_id: int | str, db_uuid: UUID) -> None:
         with self._session_factory() as session:
             db = session.query(MonitoredDatabase).filter(MonitoredDatabase.id == db_uuid).first()
-            if not db or not db.telegram_chat_id or str(db.telegram_chat_id).strip() != str(chat_id).strip():
+            if not self._is_database_authorized_for_chat(db, str(chat_id).strip()):
                 self._send_response(
                     chat_id,
                     "🔒 No tienes permiso para consultar esta base de datos o no está vinculada a este chat.",
@@ -363,6 +423,10 @@ class TelegramBotListener:
         if not query_id or not chat_id:
             return
 
+        if data in {"cmd:status", "cmd:alerts"}:
+            self._record_command(data[4:])
+        elif data.startswith(("status:", "ack:")):
+            self._record_command(data.split(":", 1)[0])
         if data == "cmd:status":
             self._answer_callback_query(query_id, "Consultando estado...")
             self._cmd_status(chat_id)
@@ -384,7 +448,7 @@ class TelegramBotListener:
                 db_uuid = UUID(db_id_str)
                 with self._session_factory() as session:
                     db = session.query(MonitoredDatabase).filter(MonitoredDatabase.id == db_uuid).first()
-                    if not db or not db.telegram_chat_id or str(db.telegram_chat_id).strip() != str(chat_id).strip():
+                    if not self._is_database_authorized_for_chat(db, str(chat_id).strip()):
                         self._answer_callback_query(
                             query_id,
                             "No tienes permiso para gestionar esta base de datos.",
@@ -411,7 +475,11 @@ class TelegramBotListener:
                     "El DBA ha tomado conocimiento del incidente. Las alertas fueron marcadas como <code>acknowledged</code>.",
                 )
             except Exception as err:  # noqa: BLE001
-                self._answer_callback_query(query_id, f"Error: {err}")
+                logger.warning("Fallo al reconocer alertas desde Telegram para %s: %s", db_id_str, err)
+                self._answer_callback_query(
+                    query_id,
+                    "No fue posible reconocer las alertas en este momento.",
+                )
 
 
 class MultiBotTelegramManager:
@@ -465,6 +533,7 @@ class MultiBotTelegramManager:
                 listener = TelegramBotListener(
                     bot_token=token,
                     session_factory=self._session_factory,
+                    is_global_bot=(self._global_token is not None and hmac.compare_digest(token, self._global_token)),
                 )
                 listener.start_background()
                 self._listeners[token] = listener

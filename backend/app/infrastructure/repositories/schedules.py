@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.infrastructure.persistence.models import MonitoredDatabase, MonitoringSchedule
@@ -35,7 +35,7 @@ class MonitoringScheduleRepository:
             )
             .order_by(MonitoringSchedule.next_run_at, MonitoringSchedule.id)
             .limit(batch_size)
-            .with_for_update(skip_locked=True)
+            .with_for_update(of=MonitoringSchedule, skip_locked=True)
         )
         schedules = list(self._session.scalars(statement))
         if not schedules:
@@ -69,10 +69,31 @@ class MonitoringScheduleRepository:
         *,
         completed_at: datetime,
         error_message: str | None,
-    ) -> None:
+        worker_id: str | None = None,
+    ) -> bool:
+        next_run_at = completed_at + timedelta(seconds=schedule.interval_seconds)
+        if worker_id is not None:
+            result = self._session.execute(
+                update(MonitoringSchedule)
+                .where(
+                    MonitoringSchedule.id == schedule.id,
+                    MonitoringSchedule.lease_owner == worker_id,
+                )
+                .values(
+                    last_run_at=completed_at,
+                    next_run_at=next_run_at,
+                    lease_owner=None,
+                    lease_expires_at=None,
+                    last_error=error_message,
+                )
+            )
+            self._session.commit()
+            return bool(result.rowcount)
+
         schedule.last_run_at = completed_at
-        schedule.next_run_at = completed_at + timedelta(seconds=schedule.interval_seconds)
+        schedule.next_run_at = next_run_at
         schedule.lease_owner = None
         schedule.lease_expires_at = None
         schedule.last_error = error_message
         self._session.commit()
+        return True

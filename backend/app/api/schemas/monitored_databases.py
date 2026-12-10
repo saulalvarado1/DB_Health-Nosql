@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 
+from app.core.github import normalize_github_repository
 from app.domain.models import DatabaseEngine
 
 
@@ -74,8 +75,18 @@ class UpdateMonitoredDatabaseRequest(BaseModel):
             raise ValueError("El nombre de la instancia no puede estar vacío.")
         return normalized_value
 
+    @field_validator("github_repository")
+    @classmethod
+    def normalize_repository(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_github_repository(value)
+
     @model_validator(mode="after")
     def update_must_contain_a_change(self) -> "UpdateMonitoredDatabaseRequest":
+        explicitly_cleared = bool(
+            {"github_repository", "telegram_chat_id"} & self.model_fields_set
+        )
         fields = (
             self.name,
             self.interval_seconds,
@@ -92,7 +103,7 @@ class UpdateMonitoredDatabaseRequest(BaseModel):
             self.github_token,
             self.clear_github_token,
         )
-        if all(value is None for value in fields):
+        if not explicitly_cleared and all(value is None for value in fields):
             raise ValueError("Debes enviar al menos un campo para actualizar.")
         return self
 
@@ -110,6 +121,13 @@ class TelegramTestNotificationResponse(BaseModel):
 class GitHubTestIssueRequest(BaseModel):
     repository: str | None = None
     token: SecretStr | None = None
+
+    @field_validator("repository")
+    @classmethod
+    def normalize_repository(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_github_repository(value)
 
 
 class GitHubTestIssueResponse(BaseModel):

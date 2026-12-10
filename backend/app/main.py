@@ -24,6 +24,10 @@ def create_application() -> FastAPI:
         description="API para monitoreo de bases de datos NoSQL.",
     )
     if settings.cors_allowed_origins:
+        if any(origin.strip() == "*" for origin in settings.cors_allowed_origins):
+            raise ValueError(
+                "CORS_ALLOWED_ORIGINS no puede incluir '*' cuando allow_credentials está habilitado."
+            )
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_allowed_origins,

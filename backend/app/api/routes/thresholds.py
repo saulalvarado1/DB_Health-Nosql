@@ -10,6 +10,7 @@ from app.api.schemas.thresholds import (
     UpdateThresholdRuleRequest,
 )
 from app.infrastructure.persistence.models import User
+from app.services.audit import record_audit
 from app.services.thresholds import ThresholdManagementService
 
 router = APIRouter(prefix="/databases")
@@ -46,4 +47,17 @@ def update_threshold_rule(
         warning_value=request.warning_value,
         critical_value=request.critical_value,
     )
+    record_audit(
+        session,
+        actor_user_id=current_user.id,
+        action="threshold.update",
+        resource_type="threshold_rule",
+        resource_id=metric_code,
+        details={
+            "database_id": str(database_id),
+            "warning_value": request.warning_value,
+            "critical_value": request.critical_value,
+        },
+    )
+    session.commit()
     return threshold_profile_response(profile)

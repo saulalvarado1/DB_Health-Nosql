@@ -1,6 +1,8 @@
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.main import create_application
 
 
@@ -33,3 +35,13 @@ def test_configured_frontend_origin_receives_cors_headers(monkeypatch) -> None:
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == frontend_origin
     assert response.headers["access-control-allow-credentials"] == "true"
+
+
+def test_wildcard_cors_origin_is_rejected(monkeypatch) -> None:
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", '["*"]')
+    with pytest.raises(ValidationError, match="CORS_ALLOWED_ORIGINS"):
+        Settings(_env_file=None)
+
+    monkeypatch.setattr(settings, "cors_allowed_origins", ["*"])
+    with pytest.raises(ValueError, match="CORS_ALLOWED_ORIGINS"):
+        create_application()

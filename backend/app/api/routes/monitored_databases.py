@@ -22,12 +22,14 @@ from app.api.schemas.monitored_databases import (
     UpdateMonitoredDatabaseRequest,
 )
 from app.api.schemas.monitoring import MonitoringHistoryResponse, MonitoringRunResponse
+from app.core.config import settings
 from app.core.secrets import CredentialsCipher
 from app.domain.commands import RegisterMonitoredDatabaseCommand, UpdateMonitoredDatabaseCommand
 from app.domain.errors import ConfigurationError, ResourceNotFoundError
 from app.infrastructure.connectors import build_connector_registry
 from app.infrastructure.persistence.models import User
 from app.infrastructure.repositories.monitored_databases import MonitoredDatabaseRepository
+from app.services.audit import record_audit
 from app.services.database_registry import DatabaseRegistryService
 from app.services.history import MonitoringHistoryService
 from app.services.monitoring import MonitoringService
@@ -49,7 +51,8 @@ RANGE_DELTAS: dict[str, timedelta] = {
 @router.post("/test-connection", response_model=TestConnectionResponse)
 def test_database_connection(
     request: TestConnectionRequest,
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
 ) -> TestConnectionResponse:
     connectors = build_connector_registry()
     connector = connectors.get(request.engine.value)
@@ -57,6 +60,14 @@ def test_database_connection(
     connector.test_connection(request.connection_uri.get_secret_value())
     latency_ms = max(1, int((time.perf_counter() - started) * 1000))
     engine_label = "Redis" if request.engine.value == "redis" else "MongoDB"
+    record_audit(
+        session,
+        actor_user_id=current_user.id,
+        action="database.test_connection",
+        resource_type="database_engine",
+        resource_id=request.engine.value,
+    )
+    session.commit()
     return TestConnectionResponse(
         success=True,
         message=f"Conexión exitosa con {engine_label} ({latency_ms} ms).",
@@ -91,10 +102,24 @@ def create_monitored_database(
             connectors=connectors,
         ).collect_once(database)
     except Exception:  # noqa: BLE001
+        session.rollback()
         logger.warning(
             "La recolección inicial falló para la instancia recién registrada %s.",
             database.id,
         )
+    record_audit(
+        session,
+        actor_user_id=current_user.id,
+        action="database.create",
+        resource_type="monitored_database",
+        resource_id=str(database.id),
+        details={
+            "name": database.name,
+            "engine": database.engine_id,
+            "interval_seconds": request.interval_seconds,
+        },
+    )
+    session.commit()
     return monitored_database_response(database)
 
 
@@ -126,6 +151,12 @@ def update_monitored_database(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> MonitoredDatabaseResponse:
+    clear_github_repository = (
+        "github_repository" in request.model_fields_set and request.github_repository is None
+    )
+    clear_telegram_chat_id = (
+        "telegram_chat_id" in request.model_fields_set and request.telegram_chat_id is None
+    )
     database = DatabaseRegistryService(session, CredentialsCipher()).update(
         database_id=database_id,
         owner_id=current_user.id,
@@ -135,6 +166,7 @@ def update_monitored_database(
             is_enabled=request.is_enabled,
             telegram_notifications_enabled=request.telegram_notifications_enabled,
             telegram_chat_id=request.telegram_chat_id,
+            clear_telegram_chat_id=clear_telegram_chat_id,
             telegram_bot_token=(
                 request.telegram_bot_token.get_secret_value()
                 if request.telegram_bot_token is not None
@@ -146,6 +178,7 @@ def update_monitored_database(
             notify_on_recovery=request.notify_on_recovery,
             github_issues_enabled=request.github_issues_enabled,
             github_repository=request.github_repository,
+            clear_github_repository=clear_github_repository,
             github_token=(
                 request.github_token.get_secret_value()
                 if request.github_token is not None
@@ -154,6 +187,15 @@ def update_monitored_database(
             clear_github_token=request.clear_github_token,
         ),
     )
+    record_audit(
+        session,
+        actor_user_id=current_user.id,
+        action="database.update",
+        resource_type="monitored_database",
+        resource_id=str(database.id),
+        details={"fields": list(request.model_dump(exclude_unset=True).keys())},
+    )
+    session.commit()
     return monitored_database_response(database)
 
 
@@ -179,11 +221,21 @@ def test_telegram_notification(
         database=database,
         custom_chat_id=custom_chat_id,
         custom_bot_token=custom_bot_token,
+        allow_global_token=bool(current_user.is_admin or settings.allow_shared_telegram_bot),
     )
     if not result.delivered:
         raise ConfigurationError(
             result.error_message or "No fue posible entregar el mensaje de prueba a Telegram."
         )
+
+    record_audit(
+        session,
+        actor_user_id=current_user.id,
+        action="telegram.test",
+        resource_type="monitored_database",
+        resource_id=str(database.id),
+    )
+    session.commit()
 
     return TelegramTestNotificationResponse(
         success=True,
@@ -219,7 +271,11 @@ def test_github_issue(
         except Exception:  # noqa: BLE001
             custom_token = None
 
-    service = GitHubIssueService(token=custom_token, repository=custom_repo)
+    service = GitHubIssueService(
+        token=custom_token,
+        repository=custom_repo,
+        allow_global_token=bool(current_user.is_admin),
+    )
     result = service.create_critical_alert_issue(
         database_name=database.name,
         engine_id=database.engine_id,
@@ -229,9 +285,18 @@ def test_github_issue(
     )
     if not result.created:
         raise ConfigurationError(result.error_message or "No fue posible crear el issue en GitHub.")
+    record_audit(
+        session,
+        actor_user_id=current_user.id,
+        action="github.issue_test",
+        resource_type="monitored_database",
+        resource_id=str(database.id),
+        details={"repository": service.repository, "issue_number": result.issue_number},
+    )
+    session.commit()
     return GitHubTestIssueResponse(
         success=True,
-        message=f"GitHub Issue #{result.issue_number} generado exitosamente en {service._repository}.",
+        message=f"GitHub Issue #{result.issue_number} generado exitosamente en {service.repository}.",
         issue_url=result.issue_url,
     )
 
@@ -246,6 +311,14 @@ def delete_monitored_database(
         database_id=database_id,
         owner_id=current_user.id,
     )
+    record_audit(
+        session,
+        actor_user_id=current_user.id,
+        action="database.delete",
+        resource_type="monitored_database",
+        resource_id=str(database_id),
+    )
+    session.commit()
 
 
 @router.get("/{database_id}/history", response_model=list[MonitoringHistoryResponse])
@@ -280,6 +353,19 @@ def collect_metrics_now(
         cipher=CredentialsCipher(),
         connectors=build_connector_registry(),
     ).collect_once(database)
+    record_audit(
+        session,
+        actor_user_id=current_user.id,
+        action="database.collect",
+        result="success" if result.collection_succeeded else "failure",
+        resource_type="monitored_database",
+        resource_id=str(database.id),
+        details={
+            "collection_succeeded": result.collection_succeeded,
+            "health_score": result.health_score,
+        },
+    )
+    session.commit()
     return MonitoringRunResponse.from_result(result)
 
 

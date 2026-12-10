@@ -102,6 +102,7 @@ class MonitoringWorker:
                         schedule,
                         completed_at=self._now(),
                         error_message=error_message,
+                        worker_id=self._worker_id,
                     )
                 except Exception:  # noqa: BLE001 - A failed close must preserve the retry lease.
                     session.rollback()

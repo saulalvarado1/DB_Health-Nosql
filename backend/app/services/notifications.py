@@ -2,6 +2,7 @@
 
 import html
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,6 +17,20 @@ from app.infrastructure.persistence.models import MonitoredDatabase
 logger = logging.getLogger(__name__)
 
 TELEGRAM_API_BASE = "https://api.telegram.org"
+TELEGRAM_CHAT_ID_PATTERN = re.compile(r"^(?:-?\d{1,32}|@[A-Za-z0-9_]{5,64})$")
+
+
+def _is_valid_telegram_chat_id(chat_id: str) -> bool:
+    return bool(TELEGRAM_CHAT_ID_PATTERN.fullmatch(chat_id.strip()))
+
+
+def _database_allows_global_telegram(database: MonitoredDatabase | None) -> bool:
+    if settings.allow_shared_telegram_bot:
+        return True
+    if database is None:
+        return False
+    owner = database.__dict__.get("owner")
+    return bool(getattr(owner, "is_admin", False))
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,8 +51,13 @@ class TelegramNotificationService:
         self._cipher = cipher or CredentialsCipher()
         self._http_client = http_client
 
-    def resolve_bot_token(self, database: MonitoredDatabase | None = None) -> str | None:
-        """Obtiene el bot token específico de la base de datos o el predeterminado del sistema."""
+    def resolve_bot_token(
+        self,
+        database: MonitoredDatabase | None = None,
+        *,
+        allow_global_token: bool | None = None,
+    ) -> str | None:
+        """Obtiene el bot token específico de la base de datos o, si está autorizado, el global."""
         if database is not None and database.telegram_bot_token_encrypted:
             try:
                 return self._cipher.decrypt(database.telegram_bot_token_encrypted)
@@ -45,7 +65,12 @@ class TelegramNotificationService:
                 logger.warning("No fue posible descifrar el token de Telegram personalizado.")
                 return None
 
-        if settings.telegram_bot_token is not None:
+        can_use_global = (
+            _database_allows_global_telegram(database)
+            if allow_global_token is None
+            else allow_global_token
+        )
+        if can_use_global and settings.telegram_bot_token is not None:
             return settings.telegram_bot_token.get_secret_value()
 
         return None
@@ -67,6 +92,11 @@ class TelegramNotificationService:
             )
         if not clean_chat_id:
             return TelegramDeliveryResult(delivered=False, error_message="Chat ID no configurado.")
+        if not _is_valid_telegram_chat_id(clean_chat_id):
+            return TelegramDeliveryResult(
+                delivered=False,
+                error_message="El Chat ID de Telegram no tiene un formato válido.",
+            )
 
         url = f"{TELEGRAM_API_BASE}/bot{clean_token}/sendMessage"
         payload: dict[str, Any] = {
@@ -116,18 +146,27 @@ class TelegramNotificationService:
         database: MonitoredDatabase,
         custom_chat_id: str | None = None,
         custom_bot_token: str | None = None,
+        *,
+        allow_global_token: bool | None = None,
     ) -> TelegramDeliveryResult:
         """Envía un mensaje de prueba para validar que el bot y chat_id funcionen."""
-        token = custom_bot_token or self.resolve_bot_token(database)
+        token = custom_bot_token or self.resolve_bot_token(
+            database, allow_global_token=allow_global_token
+        )
         chat_id = custom_chat_id or database.telegram_chat_id
 
         if not token:
             raise ConfigurationError(
-                "No hay un Bot Token de Telegram configurado (ni en la base de datos ni en el sistema)."
+                "No hay un Bot Token de Telegram configurado para esta instancia. "
+                "Ingresa tu propio Bot Token o habilita el bot compartido del sistema."
             )
         if not chat_id:
             raise ConfigurationError(
                 "Debes ingresar un Chat ID de Telegram para realizar la prueba."
+            )
+        if not _is_valid_telegram_chat_id(chat_id):
+            raise ConfigurationError(
+                "El Chat ID de Telegram no tiene un formato válido (usa un ID numérico o @canal)."
             )
 
         now_str = format_peru_time()

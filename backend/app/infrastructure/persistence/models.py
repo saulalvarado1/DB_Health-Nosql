@@ -1,9 +1,11 @@
 """Modelo relacional normalizado para los datos operativos del monitor."""
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -39,11 +41,42 @@ class User(TimestampedModel, Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_admin: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
 
     monitored_databases: Mapped[list["MonitoredDatabase"]] = relationship(
         back_populates="owner", cascade="all, delete-orphan"
     )
     threshold_profiles: Mapped[list["ThresholdProfile"]] = relationship(back_populates="owner")
+    audit_logs: Mapped[list["AuditLog"]] = relationship(back_populates="actor_user")
+
+
+class AuditLog(Base):
+    """Registro de acciones relevantes realizadas en la plataforma."""
+
+    __tablename__ = "audit_logs"
+    __table_args__ = (Index("ix_audit_logs_created_at", "created_at"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    actor_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    resource_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    resource_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    client_ip: Mapped[str | None] = mapped_column(String(45))
+    channel: Mapped[str | None] = mapped_column(String(16))
+    browser: Mapped[str | None] = mapped_column(String(24))
+    device: Mapped[str | None] = mapped_column(String(24))
+    result: Mapped[str | None] = mapped_column(String(16))
+
+    actor_user: Mapped[User | None] = relationship(back_populates="audit_logs")
 
 
 class DatabaseEngine(Base):

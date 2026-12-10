@@ -129,6 +129,8 @@ class MonitoringService:
             signals=signals,
             evaluated_at=collected_at,
         )
+        self._session.commit()
+        self._session.refresh(sample)
         self._dispatch_notifications(
             monitored_database=monitored_database,
             active_alerts_before=active_alerts_before,
@@ -136,8 +138,6 @@ class MonitoringService:
             health_score=assessment.score,
             health_status=assessment.status.value,
         )
-        self._session.commit()
-        self._session.refresh(sample)
         return MonitoringRunResult(
             sample_id=sample.id,
             collected_at=sample.collected_at,
@@ -186,6 +186,8 @@ class MonitoringService:
             signals=signals,
             evaluated_at=collected_at,
         )
+        self._session.commit()
+        self._session.refresh(sample)
         self._dispatch_notifications(
             monitored_database=monitored_database,
             active_alerts_before=active_alerts_before,
@@ -193,8 +195,6 @@ class MonitoringService:
             health_score=assessment.score,
             health_status=assessment.status.value,
         )
-        self._session.commit()
-        self._session.refresh(sample)
         return MonitoringRunResult(
             sample_id=sample.id,
             collected_at=sample.collected_at,
@@ -287,9 +287,12 @@ class MonitoringService:
                 except Exception:  # noqa: BLE001
                     logger.warning("No se pudo descifrar el token de GitHub para la base de datos %s", monitored_database.id)
 
+            owner = monitored_database.__dict__.get("owner")
+            is_admin_owner = bool(getattr(owner, "is_admin", False))
             service = GitHubIssueService(
                 token=token,
                 repository=monitored_database.github_repository,
+                allow_global_token=is_admin_owner,
             )
             service.create_critical_alert_issue(
                 database_name=monitored_database.name,

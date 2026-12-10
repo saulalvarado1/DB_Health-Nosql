@@ -83,7 +83,9 @@ class DatabaseRegistryService:
             monitored_database.telegram_notifications_enabled = (
                 command.telegram_notifications_enabled
             )
-        if command.telegram_chat_id is not None:
+        if command.clear_telegram_chat_id:
+            monitored_database.telegram_chat_id = None
+        elif command.telegram_chat_id is not None:
             monitored_database.telegram_chat_id = (
                 command.telegram_chat_id.strip() if command.telegram_chat_id.strip() else None
             )
@@ -103,7 +105,9 @@ class DatabaseRegistryService:
             monitored_database.notify_on_recovery = command.notify_on_recovery
         if command.github_issues_enabled is not None:
             monitored_database.github_issues_enabled = command.github_issues_enabled
-        if command.github_repository is not None:
+        if command.clear_github_repository:
+            monitored_database.github_repository = None
+        elif command.github_repository is not None:
             monitored_database.github_repository = (
                 command.github_repository.strip() if command.github_repository.strip() else None
             )

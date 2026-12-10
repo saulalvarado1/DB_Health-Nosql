@@ -1,9 +1,10 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, FiniteFloat
+from pydantic import BaseModel, Field, FiniteFloat
 
 AlertDirection = Literal["above", "below"]
+MAX_THRESHOLD_MAGNITUDE = 999_999_999_999.0
 
 
 class ThresholdRuleResponse(BaseModel):
@@ -25,5 +26,11 @@ class ThresholdProfileResponse(BaseModel):
 
 
 class UpdateThresholdRuleRequest(BaseModel):
-    warning_value: FiniteFloat
-    critical_value: FiniteFloat
+    warning_value: FiniteFloat = Field(
+        ge=-MAX_THRESHOLD_MAGNITUDE,
+        le=MAX_THRESHOLD_MAGNITUDE,
+    )
+    critical_value: FiniteFloat = Field(
+        ge=-MAX_THRESHOLD_MAGNITUDE,
+        le=MAX_THRESHOLD_MAGNITUDE,
+    )

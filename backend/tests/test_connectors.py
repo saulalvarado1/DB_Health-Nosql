@@ -261,21 +261,20 @@ def test_mongodb_connector_falls_back_when_server_status_is_restricted(
     metrics = mongodb_connector.MongoDBConnector().collect_metrics(
         "mongodb+srv://user:secret@cluster0.example.mongodb.net/"
     )
-    assert metrics["availability"] == 1.0
-    assert metrics["connections_current"] == 0.0
+    assert metrics == {"availability": 1.0}
     assert RestrictedAtlasClient.last_instance is not None
     assert RestrictedAtlasClient.last_instance.closed is True
 
 
 def test_inspect_incident_forensics(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 1. Test Redis slowlog extraction
+    # 1. Test Redis slowlog extraction (redacts sensitive arguments)
     class FakeSlowlogRedis(FakeRedisClient):
         def slowlog_get(self, *_args: object, **_kwargs: object) -> list[dict[str, Any]]:
             return [
                 {
                     "id": 1,
                     "duration": 4_500_000,
-                    "command": b"KEYS *",
+                    "command": [b"SET", b"user:secret-key", b"super-sensitive-pii"],
                     "client_address": b"192.168.1.100:6379",
                 }
             ]
@@ -283,11 +282,13 @@ def test_inspect_incident_forensics(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(redis_connector.redis.Redis, "from_url", lambda *_args, **_kwargs: FakeSlowlogRedis())
     redis_incident = redis_connector.RedisConnector().inspect_incident("redis://localhost:6379")
     assert redis_incident is not None
-    assert "KEYS *" in redis_incident.operation
+    assert redis_incident.operation == "SET [2 args redactados]"
+    assert "secret-key" not in redis_incident.operation
+    assert "super-sensitive-pii" not in redis_incident.summary
     assert redis_incident.duration_seconds == 4.5
     assert "192.168.1.100:6379" in (redis_incident.client_address or "")
 
-    # 2. Test MongoDB currentOp extraction
+    # 2. Test MongoDB currentOp extraction (redacts query filters/documents)
     class ForensicsMongoAdmin:
         def command(self, command: str, *args: object, **_kwargs: object) -> dict[str, Any]:
             if command == "currentOp":
@@ -298,7 +299,7 @@ def test_inspect_incident_forensics(monkeypatch: pytest.MonkeyPatch) -> None:
                             "ns": "tienda.pedidos",
                             "secs_running": 8,
                             "client": "10.0.0.5:54321",
-                            "command": {"find": "pedidos", "filter": {}},
+                            "command": {"find": "pedidos", "filter": {"email": "victim@corp.com"}},
                         }
                     ]
                 }
@@ -314,6 +315,158 @@ def test_inspect_incident_forensics(monkeypatch: pytest.MonkeyPatch) -> None:
         "mongodb+srv://user:secret@cluster0.example.mongodb.net/"
     )
     assert mongo_incident is not None
+    assert mongo_incident.operation == "find (tienda.pedidos)"
+    assert "victim@corp.com" not in mongo_incident.operation
+    assert "victim@corp.com" not in mongo_incident.summary
     assert mongo_incident.namespace == "tienda.pedidos"
     assert mongo_incident.duration_seconds == 8.0
     assert mongo_incident.client_address == "10.0.0.5:54321"
+
+
+def test_inspect_incident_ignores_stale_redis_slowlog_and_fast_mongo_queries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+
+    # 1. Redis slowlog antiguo (> 90s) no debe disparar alerta fantasma
+    class StaleSlowlogRedis(FakeRedisClient):
+        def slowlog_get(self, *_args: object, **_kwargs: object) -> list[dict[str, Any]]:
+            return [
+                {
+                    "id": 99,
+                    "start_time": int(time.time()) - 3_600,
+                    "duration": 5_000_000,
+                    "command": [b"KEYS", b"*"],
+                }
+            ]
+
+    monkeypatch.setattr(
+        redis_connector.redis.Redis, "from_url", lambda *_args, **_kwargs: StaleSlowlogRedis()
+    )
+    assert redis_connector.RedisConnector().inspect_incident("redis://localhost:6379") is None
+
+    # 2. MongoDB consulta activa normal (< 1s) no debe disparar incidente forense
+    class FastOpMongoAdmin:
+        def command(self, command: str, *args: object, **_kwargs: object) -> dict[str, Any]:
+            if command == "currentOp":
+                return {
+                    "inprog": [
+                        {
+                            "op": "query",
+                            "ns": "tienda.pedidos",
+                            "secs_running": 0,
+                            "command": {"find": "pedidos"},
+                        }
+                    ]
+                }
+            return {}
+
+    class FastOpMongoClient(FakeMongoClient):
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            super().__init__()
+            self.admin = FastOpMongoAdmin()  # type: ignore[assignment]
+
+    monkeypatch.setattr(mongodb_connector, "MongoClient", FastOpMongoClient)
+    assert (
+        mongodb_connector.MongoDBConnector().inspect_incident(
+            "mongodb+srv://user:secret@cluster0.example.mongodb.net/"
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "unix:///var/run/redis/redis.sock",
+        "redis://169.254.169.254:6379/0",
+        "redis://[::ffff:169.254.169.254]:6379/0",
+        "redis://metadata.google.internal:6379/0",
+        "redis://0.0.0.0:6379/0",
+    ],
+)
+def test_redis_connector_always_blocks_unix_sockets_and_metadata(
+    monkeypatch: pytest.MonkeyPatch, uri: str
+) -> None:
+    from app.core.config import settings
+    from app.domain.errors import ConnectorUnavailableError
+
+    monkeypatch.setattr(settings, "allow_private_db_hosts", True)
+    with pytest.raises(ConnectorUnavailableError):
+        redis_connector.RedisConnector().test_connection(uri)
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "mongodb://%2Ftmp%2Fmongodb-27017.sock/",
+        "mongodb://169.254.169.254:27017/admin",
+        "mongodb://metadata.google.internal:27017/admin",
+        "mongodb://public.example.com:27017,169.254.169.254:27017/admin",
+    ],
+)
+def test_mongodb_connector_always_blocks_unix_sockets_and_metadata(
+    monkeypatch: pytest.MonkeyPatch, uri: str
+) -> None:
+    from app.core.config import settings
+    from app.domain.errors import ConnectorUnavailableError
+
+    monkeypatch.setattr(settings, "allow_private_db_hosts", True)
+    with pytest.raises(ConnectorUnavailableError):
+        mongodb_connector.MongoDBConnector().test_connection(uri)
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "redis://127.0.0.1:6379/0",
+        "redis://localhost:6379/0",
+        "redis://10.0.0.10:6379/0",
+        "redis://192.168.1.50:6379/0",
+        "redis://host.docker.internal:6379/0",
+        "redis://postgres:5432/0",
+    ],
+)
+def test_private_hosts_are_blocked_when_disallowed_and_allowed_when_enabled(
+    monkeypatch: pytest.MonkeyPatch, uri: str
+) -> None:
+    from app.core.config import settings
+    from app.domain.errors import ConnectorUnavailableError
+
+    client = FakeRedisClient()
+    monkeypatch.setattr(redis_connector.redis.Redis, "from_url", lambda *_args, **_kwargs: client)
+
+    monkeypatch.setattr(settings, "allow_private_db_hosts", False)
+    with pytest.raises(ConnectorUnavailableError, match="deshabilitadas"):
+        redis_connector.RedisConnector().test_connection(uri)
+
+    monkeypatch.setattr(settings, "allow_private_db_hosts", True)
+    redis_connector.RedisConnector().test_connection(uri)
+
+
+def test_dns_resolution_to_metadata_or_private_ip_is_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import socket
+
+    from app.core.config import settings
+    from app.domain.errors import ConnectorUnavailableError
+    from app.infrastructure.connectors import network_safety
+
+    monkeypatch.setattr(settings, "allow_private_db_hosts", True)
+    monkeypatch.setattr(
+        network_safety.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 0))],
+    )
+    with pytest.raises(ConnectorUnavailableError, match="bloqueado"):
+        redis_connector.RedisConnector().test_connection("redis://rebind.example.com:6379/0")
+
+    monkeypatch.setattr(settings, "allow_private_db_hosts", False)
+    monkeypatch.setattr(
+        network_safety.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.1.2.3", 0))],
+    )
+    with pytest.raises(ConnectorUnavailableError, match="deshabilitadas"):
+        mongodb_connector.MongoDBConnector().test_connection("mongodb://internal.example.com:27017/")

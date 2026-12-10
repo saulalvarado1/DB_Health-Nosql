@@ -3,6 +3,41 @@ from unittest.mock import MagicMock
 from app.services.github_issues import GitHubIssueService
 
 
+def test_repository_url_is_normalized_before_calling_github() -> None:
+    mock_client = MagicMock()
+    mock_response = MagicMock(status_code=201)
+    mock_response.json.return_value = {"number": 9, "html_url": "https://github.com/acme/monitor/issues/9"}
+    mock_client.post.return_value = mock_response
+
+    service = GitHubIssueService(
+        token="ghp_testtoken123",
+        repository="https://github.com/acme/monitor.git/",
+        http_client=mock_client,
+    )
+    result = service.create_critical_alert_issue(
+        database_name="redis-cache",
+        engine_id="redis",
+        health_score=0,
+        error_detail="Memoria al 99%",
+    )
+
+    assert result.created
+    assert mock_client.post.call_args.args[0] == "https://api.github.com/repos/acme/monitor/issues"
+
+
+def test_repository_url_is_normalized_in_api_request_schema() -> None:
+    from app.api.schemas.monitored_databases import (
+        GitHubTestIssueRequest,
+        UpdateMonitoredDatabaseRequest,
+    )
+
+    assert GitHubTestIssueRequest(repository="https://github.com/acme/monitor").repository == "acme/monitor"
+    assert UpdateMonitoredDatabaseRequest(github_repository="https://github.com/acme/monitor/").github_repository == "acme/monitor"
+    clear_req = UpdateMonitoredDatabaseRequest(github_repository="")
+    assert clear_req.github_repository is None
+    assert "github_repository" in clear_req.model_fields_set
+
+
 def test_github_issue_service_without_token() -> None:
     service = GitHubIssueService(token="")
     result = service.create_critical_alert_issue(
@@ -194,4 +229,67 @@ def test_github_issue_route_raises_not_found_for_missing_database() -> None:
             current_user=user,
             session=MagicMock(),
         )
+
+
+def test_github_global_token_is_blocked_for_regular_users_and_foreign_repos(monkeypatch) -> None:
+    from pydantic import SecretStr
+
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "github_token", SecretStr("ghp_global_system_secret"))
+    monkeypatch.setattr(settings, "github_repository", "org/system-repo")
+
+    mock_client = MagicMock()
+    # 1. Usuario regular sin PAT propio no puede usar el token global
+    regular_service = GitHubIssueService(
+        token=None,
+        repository="org/system-repo",
+        http_client=mock_client,
+        allow_global_token=False,
+    )
+    regular_res = regular_service.create_critical_alert_issue(
+        database_name="redis-1",
+        engine_id="redis",
+        health_score=0,
+        error_detail="Caída",
+    )
+    assert not regular_res.created
+    assert "Personal Access Token" in (regular_res.error_message or "")
+    mock_client.post.assert_not_called()
+
+    # 2. Incluso un admin con allow_global_token=True no puede usar el token global en otro repo
+    foreign_repo_service = GitHubIssueService(
+        token=None,
+        repository="attacker/other-repo",
+        http_client=mock_client,
+        allow_global_token=True,
+    )
+    foreign_res = foreign_repo_service.create_critical_alert_issue(
+        database_name="redis-1",
+        engine_id="redis",
+        health_score=0,
+        error_detail="Caída",
+    )
+    assert not foreign_res.created
+    assert "repositorio del sistema" in (foreign_res.error_message or "")
+    mock_client.post.assert_not_called()
+
+    # 3. Admin apuntando exactamente al repositorio del sistema sí puede usar el token global
+    mock_response = MagicMock(status_code=201)
+    mock_response.json.return_value = {"number": 10, "html_url": "https://github.com/org/system-repo/issues/10"}
+    mock_client.post.return_value = mock_response
+    admin_service = GitHubIssueService(
+        token=None,
+        repository="org/system-repo",
+        http_client=mock_client,
+        allow_global_token=True,
+    )
+    admin_res = admin_service.create_critical_alert_issue(
+        database_name="redis-1",
+        engine_id="redis",
+        health_score=0,
+        error_detail="Caída",
+    )
+    assert admin_res.created is True
+    mock_client.post.assert_called_once()
 

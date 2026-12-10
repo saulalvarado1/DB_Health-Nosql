@@ -21,6 +21,7 @@ from pymongo.errors import (
 from app.domain.errors import ConnectorUnavailableError
 from app.domain.models import DatabaseEngine
 from app.domain.ports import DatabaseConnector, ForensicIncident
+from app.infrastructure.connectors.network_safety import validate_connection_uri
 
 
 def numeric_value(source: dict[str, Any], key: str) -> float:
@@ -57,11 +58,12 @@ class MongoDBConnector(DatabaseConnector):
     engine = DatabaseEngine.MONGODB
 
     def test_connection(self, connection_uri: str) -> None:
-        normalized = connection_uri.strip()
-        if not normalized.startswith(("mongodb://", "mongodb+srv://")):
-            raise ConnectorUnavailableError(
-                "La URI de MongoDB no tiene un formato válido. Debe comenzar con mongodb:// o mongodb+srv://."
-            )
+        normalized = validate_connection_uri(
+            connection_uri,
+            allowed_schemes=("mongodb://", "mongodb+srv://"),
+            engine_label="MongoDB",
+            allow_multiple_hosts=True,
+        )
         client: MongoClient[dict[str, Any]] | None = None
         try:
             client = MongoClient(
@@ -78,11 +80,17 @@ class MongoDBConnector(DatabaseConnector):
                 client.close()
 
     def collect_metrics(self, connection_uri: str) -> dict[str, float]:
+        normalized = validate_connection_uri(
+            connection_uri,
+            allowed_schemes=("mongodb://", "mongodb+srv://"),
+            engine_label="MongoDB",
+            allow_multiple_hosts=True,
+        )
         client: MongoClient[dict[str, Any]] | None = None
-        server_status: dict[str, Any] = {}
+        server_status: dict[str, Any] | None = None
         try:
             client = MongoClient(
-                connection_uri,
+                normalized,
                 serverSelectionTimeoutMS=5_000,
                 connectTimeoutMS=5_000,
                 socketTimeoutMS=5_000,
@@ -92,13 +100,16 @@ class MongoDBConnector(DatabaseConnector):
                 server_status = client.admin.command("serverStatus")
             except MongoOperationFailure:
                 # Planes compartidos gratuitos (ej. MongoDB Atlas Free M0) restringen serverStatus.
-                # Como ping ya respondió correctamente, se registra disponibilidad activa sin fallar.
-                server_status = {}
+                # Devolver solo availability evita fabricar ceros falsos (ej. connections_available=0).
+                server_status = None
         except (PyMongoError, ValueError, OSError) as error:
             raise ConnectorUnavailableError(_translate_mongodb_error(error)) from error
         finally:
             if client is not None:
                 client.close()
+
+        if server_status is None:
+            return {"availability": 1.0}
 
         connections = object_value(server_status, "connections")
         memory = object_value(server_status, "mem")
@@ -161,11 +172,17 @@ class MongoDBConnector(DatabaseConnector):
         }
 
     def inspect_incident(self, connection_uri: str) -> ForensicIncident | None:
-        """Extrae la operación en progreso más lenta o bloqueante mediante currentOp."""
+        """Extrae la operación en progreso más lenta o bloqueante mediante currentOp (sin exponer datos)."""
+        normalized = validate_connection_uri(
+            connection_uri,
+            allowed_schemes=("mongodb://", "mongodb+srv://"),
+            engine_label="MongoDB",
+            allow_multiple_hosts=True,
+        )
         client: MongoClient[dict[str, Any]] | None = None
         try:
             client = MongoClient(
-                connection_uri,
+                normalized,
                 serverSelectionTimeoutMS=4000,
                 connectTimeoutMS=4000,
                 socketTimeoutMS=4000,
@@ -173,35 +190,41 @@ class MongoDBConnector(DatabaseConnector):
             # currentOp busca operaciones activas que lleven más de 1 segundo corriendo
             ops = client.admin.command("currentOp", {"$all": False, "active": True})
             inprog = ops.get("inprog", [])
-            # Filtrar operaciones internas del sistema
+            # Filtrar operaciones internas del sistema y exigir al menos 1 segundo de ejecución
             user_ops = [
                 op
                 for op in inprog
                 if not str(op.get("ns", "")).startswith(("local.", "admin.", "config."))
                 and op.get("op") in {"query", "command", "insert", "update", "remove", "getmore"}
+                and float(op.get("secs_running", 0)) >= 1.0
             ]
             if not user_ops:
                 # Si no hay exclusivas de usuario, evaluar cualquier operación con alta duración
-                user_ops = [op for op in inprog if op.get("secs_running", 0) >= 1]
+                user_ops = [op for op in inprog if float(op.get("secs_running", 0)) >= 1.0]
             if not user_ops:
                 return None
             # Ordenar por la más lenta
             slowest = max(user_ops, key=lambda x: x.get("secs_running", 0))
-            op_type = slowest.get("op", "operation")
-            ns = slowest.get("ns", "desconocido")
+            op_type = str(slowest.get("op", "operation"))
+            ns = str(slowest.get("ns", "desconocido"))
             duration_s = float(slowest.get("secs_running", 0))
             client_addr = slowest.get("client")
             command_obj = slowest.get("command", {})
-            cmd_preview = str(command_obj)[:80] if command_obj else op_type
+            # Solo extraer el verbo del comando sin filtros ni valores de documentos del cliente
+            if isinstance(command_obj, dict) and command_obj:
+                cmd_name = str(next(iter(command_obj.keys())))[:40]
+            else:
+                cmd_name = op_type[:40]
+            safe_operation = f"{cmd_name} ({ns})" if ns else cmd_name
             summary = (
-                f"Operación '{op_type}' en {ns} activa durante {duration_s}s"
+                f"Operación '{cmd_name}' en {ns} activa durante {duration_s}s"
                 + (f" (Origen: {client_addr})" if client_addr else "")
             )
             return ForensicIncident(
-                operation=cmd_preview,
+                operation=safe_operation[:120],
                 duration_seconds=duration_s,
                 client_address=str(client_addr) if client_addr else None,
-                namespace=str(ns) if ns else None,
+                namespace=ns if ns else None,
                 detected_at=datetime.now(UTC),
                 summary=summary,
             )

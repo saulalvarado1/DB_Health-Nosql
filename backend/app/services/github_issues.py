@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
+from app.core.github import normalize_github_repository
 from app.core.time import format_peru_time
 
 logger = logging.getLogger(__name__)
@@ -31,18 +32,51 @@ class GitHubIssueService:
         token: str | None = None,
         repository: str | None = None,
         http_client: httpx.Client | None = None,
+        allow_global_token: bool = False,
     ) -> None:
-        self._token = (
-            token.strip()
-            if token is not None
-            else (settings.github_token.get_secret_value().strip() if settings.github_token else None)
-        )
-        self._repository = (
-            repository.strip()
+        configured_repository = (
+            repository
             if repository is not None
-            else (settings.github_repository.strip() if settings.github_repository else None)
+            else (settings.github_repository if settings.github_repository else None)
         )
+        self._repository_error: str | None = None
+        try:
+            self._repository = normalize_github_repository(configured_repository)
+        except ValueError as error:
+            self._repository = None
+            self._repository_error = str(error)
+
+        self._token_error: str | None = None
+        if token is not None:
+            self._token: str | None = token.strip() or None
+        elif allow_global_token and settings.github_token is not None:
+            try:
+                system_repo = normalize_github_repository(settings.github_repository)
+            except ValueError:
+                system_repo = None
+            if (
+                self._repository is not None
+                and system_repo is not None
+                and self._repository.lower() == system_repo.lower()
+            ):
+                self._token = settings.github_token.get_secret_value().strip() or None
+            else:
+                self._token = None
+                self._token_error = (
+                    "El token global de GitHub solo puede utilizarse con el repositorio del sistema. "
+                    "Configura un Personal Access Token (PAT) propio para otros repositorios."
+                )
+        else:
+            self._token = None
+            self._token_error = (
+                "Debes configurar tu propio Personal Access Token (PAT) de GitHub para esta instancia."
+            )
+
         self._http_client = http_client
+
+    @property
+    def repository(self) -> str | None:
+        return self._repository
 
     def create_critical_alert_issue(
         self,
@@ -53,17 +87,23 @@ class GitHubIssueService:
         error_detail: str,
         labels: list[str] | None = None,
     ) -> GitHubIssueResult:
-        if not self._token:
-            logger.info("GitHub Issues omitido: Token de GitHub no configurado.")
-            return GitHubIssueResult(
-                created=False,
-                error_message="Token de acceso de GitHub (PAT) no configurado.",
-            )
         if not self._repository:
             logger.info("GitHub Issues omitido: Repositorio no configurado.")
             return GitHubIssueResult(
                 created=False,
-                error_message="Repositorio de GitHub no configurado (formato esperado: owner/repo).",
+                error_message=(
+                    self._repository_error
+                    or "Repositorio de GitHub no configurado (formato esperado: owner/repo)."
+                ),
+            )
+        if not self._token:
+            logger.info("GitHub Issues omitido: Token de GitHub no configurado.")
+            return GitHubIssueResult(
+                created=False,
+                error_message=(
+                    self._token_error
+                    or "Token de acceso de GitHub (PAT) no configurado."
+                ),
             )
 
         url = f"{GITHUB_API_BASE}/repos/{self._repository}/issues"

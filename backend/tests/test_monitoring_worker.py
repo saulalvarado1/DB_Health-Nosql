@@ -69,14 +69,17 @@ class FakeScheduleRepository:
         *,
         completed_at: datetime,
         error_message: str | None,
-    ) -> None:
+        worker_id: str | None = None,
+    ) -> bool:
         self.completions.append(
             {
                 "schedule": schedule,
                 "completed_at": completed_at,
                 "error_message": error_message,
+                "worker_id": worker_id,
             }
         )
+        return True
 
 
 def build_worker(monkeypatch: object, service: type[object]) -> tuple[worker_module.MonitoringWorker, list[FakeSession]]:

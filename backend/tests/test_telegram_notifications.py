@@ -56,7 +56,7 @@ def test_telegram_send_message_api_error() -> None:
     service = TelegramNotificationService(http_client=mock_client)
     result = service.send_message(
         bot_token="123456:ABC-DEF",
-        chat_id="invalid_chat",
+        chat_id="-100999999",
         text="Texto",
     )
 
@@ -192,3 +192,36 @@ def test_update_request_validation_accepts_telegram_changes() -> None:
     )
     assert req.telegram_notifications_enabled is True
     assert req.telegram_chat_id == "998877"
+
+
+def test_telegram_rejects_invalid_chat_id_and_blocks_unauthorized_global_fallback(
+    monkeypatch: pytest.MonkeyPatch, mock_cipher: CredentialsCipher
+) -> None:
+    from pydantic import SecretStr
+
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "telegram_bot_token", SecretStr("999:GLOBAL_BOT"))
+    monkeypatch.setattr(settings, "allow_shared_telegram_bot", False)
+
+    service = TelegramNotificationService(cipher=mock_cipher)
+    invalid_res = service.send_message(
+        bot_token="123:CUSTOM",
+        chat_id="not a valid chat!",
+        text="Hola",
+    )
+    assert invalid_res.delivered is False
+    assert "formato válido" in (invalid_res.error_message or "")
+
+    database = MonitoredDatabase(
+        id=uuid4(),
+        owner_id=uuid4(),
+        engine_id="redis",
+        name="Tenant DB",
+        connection_uri_encrypted="dummy",
+        telegram_notifications_enabled=True,
+        telegram_chat_id="123456789",
+        telegram_bot_token_encrypted=None,
+    )
+    assert service.resolve_bot_token(database) is None
+    assert service.resolve_bot_token(database, allow_global_token=True) == "999:GLOBAL_BOT"

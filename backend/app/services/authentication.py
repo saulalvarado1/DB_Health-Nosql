@@ -3,6 +3,7 @@ import secrets
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import hash_password, verify_password
 from app.domain.commands import RegisterUserCommand
 from app.domain.errors import AuthenticationError, ResourceConflictError
@@ -23,7 +24,13 @@ class AuthenticationService:
         if self._users.get_by_email(normalized_email) is not None:
             raise ResourceConflictError("Ya existe una cuenta con ese correo.")
 
-        user = User(email=normalized_email, password_hash=hash_password(command.password))
+        if normalized_email == settings.admin_user_email.lower():
+            raise ResourceConflictError("Este correo está reservado para administración.")
+        user = User(
+            email=normalized_email,
+            password_hash=hash_password(command.password),
+            is_admin=False,
+        )
         self._users.add(user)
         try:
             self._session.flush()
@@ -47,10 +54,17 @@ class AuthenticationService:
         if user is not None:
             if not user.is_active:
                 raise AuthenticationError("La cuenta de usuario está desactivada.")
+            if user.email == settings.admin_user_email.lower() and not user.is_admin:
+                user.is_admin = True
+                self._session.commit()
             return user
 
         random_secret = secrets.token_urlsafe(32)
-        user = User(email=normalized_email, password_hash=hash_password(random_secret))
+        user = User(
+            email=normalized_email,
+            password_hash=hash_password(random_secret),
+            is_admin=normalized_email == settings.admin_user_email.lower(),
+        )
         self._users.add(user)
         try:
             self._session.flush()
@@ -60,6 +74,8 @@ class AuthenticationService:
             self._session.rollback()
             existing = self._users.get_by_email(normalized_email)
             if existing is not None:
+                if not existing.is_active:
+                    raise AuthenticationError("La cuenta de usuario está desactivada.") from error
                 return existing
             raise ResourceConflictError("Ya existe una cuenta con ese correo.") from error
         self._session.refresh(user)

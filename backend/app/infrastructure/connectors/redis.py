@@ -18,6 +18,7 @@ from redis.exceptions import (
 from app.domain.errors import ConnectorUnavailableError
 from app.domain.models import DatabaseEngine
 from app.domain.ports import DatabaseConnector, ForensicIncident
+from app.infrastructure.connectors.network_safety import validate_connection_uri
 
 
 def as_float(value: Any) -> float:
@@ -46,15 +47,39 @@ def _translate_redis_error(error: Exception) -> str:
     )
 
 
+def _sanitize_redis_command(raw_cmd: Any) -> str:
+    """Conserva solo el verbo del comando Redis y oculta claves/valores para evitar fugas de datos."""
+    tokens: list[str] = []
+    if isinstance(raw_cmd, bytes):
+        tokens = raw_cmd.decode("utf-8", errors="replace").split()
+    elif isinstance(raw_cmd, list):
+        for item in raw_cmd:
+            part = item.decode("utf-8", errors="replace") if isinstance(item, bytes) else str(item)
+            if part.strip():
+                tokens.append(part.strip())
+    elif raw_cmd:
+        tokens = str(raw_cmd).split()
+
+    if not tokens:
+        return "UNKNOWN"
+
+    verb = tokens[0].upper()[:40]
+    arg_count = len(tokens) - 1
+    if arg_count <= 0:
+        return verb
+    suffix = "arg redactado" if arg_count == 1 else "args redactados"
+    return f"{verb} [{arg_count} {suffix}]"
+
+
 class RedisConnector(DatabaseConnector):
     engine = DatabaseEngine.REDIS
 
     def test_connection(self, connection_uri: str) -> None:
-        normalized = connection_uri.strip()
-        if not normalized.startswith(("redis://", "rediss://", "unix://")):
-            raise ConnectorUnavailableError(
-                "La URI de Redis no tiene un formato válido. Debe comenzar con redis:// o rediss://."
-            )
+        normalized = validate_connection_uri(
+            connection_uri,
+            allowed_schemes=("redis://", "rediss://"),
+            engine_label="Redis",
+        )
         client: redis.Redis | None = None
         try:
             client = redis.Redis.from_url(
@@ -70,13 +95,17 @@ class RedisConnector(DatabaseConnector):
                 client.close()
 
     def collect_metrics(self, connection_uri: str) -> dict[str, float]:
+        normalized = validate_connection_uri(
+            connection_uri,
+            allowed_schemes=("redis://", "rediss://"),
+            engine_label="Redis",
+        )
         client: redis.Redis | None = None
         try:
             client = redis.Redis.from_url(
-                connection_uri,
+                normalized,
                 socket_connect_timeout=5,
                 socket_timeout=5,
-                health_check_interval=30,
             )
             client.ping()
             info = client.info()
@@ -136,44 +165,60 @@ class RedisConnector(DatabaseConnector):
             "used_memory_bytes": used_memory,
         }
 
-    def inspect_incident(self, connection_uri: str) -> ForensicIncident | None:
-        """Extrae la última consulta lenta o bloqueante de SLOWLOG en Redis."""
+    def inspect_incident(
+        self, connection_uri: str, *, max_age_seconds: int = 90
+    ) -> ForensicIncident | None:
+        """Extrae una consulta lenta reciente de SLOWLOG en Redis (sin exponer argumentos)."""
+        normalized = validate_connection_uri(
+            connection_uri,
+            allowed_schemes=("redis://", "rediss://"),
+            engine_label="Redis",
+        )
         client: redis.Redis | None = None
         try:
             client = redis.Redis.from_url(
-                connection_uri,
+                normalized,
                 socket_connect_timeout=3,
                 socket_timeout=3,
             )
-            entries = client.slowlog_get(1)
+            entries = client.slowlog_get(5)
             if not entries:
                 return None
-            entry = entries[0]
-            raw_cmd = entry.get("command", b"")
-            if isinstance(raw_cmd, bytes):
-                command_str = raw_cmd.decode("utf-8", errors="replace")
-            elif isinstance(raw_cmd, list):
-                command_str = " ".join(
-                    c.decode("utf-8", errors="replace") if isinstance(c, bytes) else str(c)
-                    for c in raw_cmd
-                )
-            else:
-                command_str = str(raw_cmd)
-            duration_us = entry.get("duration", 0)
+
+            now_dt = datetime.now(UTC)
+            now_ts = now_dt.timestamp()
+            recent_entry: dict[str, Any] | None = None
+            for candidate in entries:
+                start_time = candidate.get("start_time")
+                if start_time is not None:
+                    try:
+                        age_seconds = now_ts - float(start_time)
+                    except (TypeError, ValueError):
+                        continue
+                    if age_seconds > max_age_seconds:
+                        continue
+                recent_entry = candidate
+                break
+
+            if recent_entry is None:
+                return None
+
+            safe_command = _sanitize_redis_command(recent_entry.get("command", b""))
+            duration_us = recent_entry.get("duration", 0)
             duration_s = round(duration_us / 1_000_000.0, 3)
-            client_addr = entry.get("client_address")
+            client_addr = recent_entry.get("client_address")
             if isinstance(client_addr, bytes):
                 client_addr = client_addr.decode("utf-8", errors="replace")
             summary = (
-                f"Comando '{command_str[:60]}' bloqueó el motor por {duration_s}s"
+                f"Comando '{safe_command[:60]}' bloqueó el motor por {duration_s}s"
                 + (f" (Origen: {client_addr})" if client_addr else "")
             )
             return ForensicIncident(
-                operation=command_str[:120],
+                operation=safe_command[:120],
                 duration_seconds=duration_s,
                 client_address=str(client_addr) if client_addr else None,
                 namespace=None,
-                detected_at=datetime.now(UTC),
+                detected_at=now_dt,
                 summary=summary,
             )
         except Exception:  # noqa: BLE001
