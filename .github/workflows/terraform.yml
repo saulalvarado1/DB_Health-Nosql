@@ -1,67 +1,95 @@
-name: Terraform Infrastructure & Cost Estimation Automation
-
+name: Terraform - plan, pruebas y costos
 on:
   push:
-    paths:
-      - "terraform/**"
-      - ".github/workflows/terraform.yml"
+    paths: ["terraform/**", ".github/workflows/terraform.yml"]
   pull_request:
-    paths:
-      - "terraform/**"
-      - ".github/workflows/terraform.yml"
+    paths: ["terraform/**", ".github/workflows/terraform.yml"]
   workflow_dispatch:
-
+    inputs:
+      provision:
+        description: Aprovisionar AWS usando el backend S3 y el rol del entorno infrastructure
+        type: boolean
+        default: false
+      aws_plan:
+        description: Consultar AWS con el rol de lectura configurado
+        type: boolean
+        default: false
 permissions:
   contents: read
-
+defaults:
+  run:
+    working-directory: terraform
 jobs:
-  terraform-validate:
-    name: Terraform Validation & Cloud Budget Audit
+  test-plan:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: terraform
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.9.5
-
-      - name: Check Terraform formatting
-        run: terraform fmt -check -diff
-
-      - name: Initialize Terraform configuration
-        run: terraform init -backend=false
-
-      - name: Validate Terraform code
-        run: terraform validate
-
-      - name: Generate Cost & Architecture Report in Step Summary
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive && terraform init -backend=false -lockfile=readonly && terraform validate
+      - name: Probar dos escenarios y calcular el presupuesto del plan base
         run: |
-          echo "## ☁️ Terraform Infrastructure & Cost Estimation Report" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 📋 Terraform Validation Results" >> $GITHUB_STEP_SUMMARY
-          echo "- **Syntax & Formatting:** ✅ Validated (\`terraform fmt\`)" >> $GITHUB_STEP_SUMMARY
-          echo "- **Configuration Schema:** ✅ Validated (\`terraform validate\`)" >> $GITHUB_STEP_SUMMARY
-          echo "- **Cloud Provider:** Amazon Web Services (AWS us-east-1)" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 💰 Monthly Cost Analysis (AWS vs Datadog)" >> $GITHUB_STEP_SUMMARY
-          echo "| Infrastructure Component | AWS Free Tier | Recommended Production | Managed RDS Option |" >> $GITHUB_STEP_SUMMARY
-          echo "| :--- | :---: | :---: | :---: |" >> $GITHUB_STEP_SUMMARY
-          echo "| **EC2 Monolith (t3.small)** | \$0.00 / mo | \$15.18 / mo | \$15.18 / mo |" >> $GITHUB_STEP_SUMMARY
-          echo "| **PostgreSQL Database** | \$0.00 (Local Docker) | \$0.00 (Local Docker) | \$14.60 (db.t3.micro) |" >> $GITHUB_STEP_SUMMARY
-          echo "| **EBS Storage (20 GB gp3)** | \$0.00 (Included) | \$1.60 / mo | \$1.60 / mo |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Network & Data Transfer** | \$0.00 | \$0.90 / mo | \$0.90 / mo |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Total Estimated Cloud Cost** | **\$0.00 / mes** | **\$17.68 / mes** | **\$32.28 / mes** |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "> 💡 **FinOps Audit:** Generating infrastructure through this self-hosted stack saves **>90%** compared to Datadog / NewRelic SaaS licenses (\$150 - \$300/mo)." >> $GITHUB_STEP_SUMMARY
-
-      - name: Upload Cost Estimation Report Artifact
-        uses: actions/upload-artifact@v4
+          terraform test -verbose -json > "$RUNNER_TEMP/plan.jsonl" || {
+            jq -r 'select(.type == "diagnostic") | .diagnostic.summary, .diagnostic.detail' "$RUNNER_TEMP/plan.jsonl"
+            exit 1
+          }
+          python report_plan.py "$RUNNER_TEMP/plan.jsonl" "$RUNNER_TEMP/infra.md"
+          cat "$RUNNER_TEMP/infra.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
         with:
-          name: terraform-cost-report
-          path: terraform/COSTOS_ESTIMACION.md
+          name: infrastructure-plan-and-cost
+          path: ${{ runner.temp }}/infra.md
+  aws-plan:
+    if: github.event_name == 'workflow_dispatch' && inputs.aws_plan && github.ref == 'refs/heads/main'
+    needs: test-plan
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.5
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: us-east-1
+      - run: terraform init -backend=false -lockfile=readonly && terraform plan -input=false -no-color
+  provision:
+    if: github.event_name == 'workflow_dispatch' && inputs.provision && github.ref == 'refs/heads/main'
+    needs: test-plan
+    runs-on: ubuntu-latest
+    environment: infrastructure
+    concurrency: terraform-production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      LOCK_TABLE: ${{ vars.TF_LOCK_TABLE }}
+      STATE_KEY: ${{ vars.TF_STATE_KEY || 'db-health-monitor/production.tfstate' }}
+      TF_VAR_key_name: ${{ vars.EC2_KEY_NAME }}
+      TF_VAR_allowed_ssh_cidr: ${{ vars.EC2_SSH_CIDR }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.5
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PROVISION_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Aprovisionar con estado remoto y bloqueo
+        run: |
+          set -euo pipefail
+          : "${STATE_BUCKET:?}" "${LOCK_TABLE:?}" "${TF_VAR_key_name:?}" "${TF_VAR_allowed_ssh_cidr:?}"
+          printf '%s\n' 'terraform {' '  backend "s3" {}' '}' > backend.generated.tf
+          terraform init -lockfile=readonly -input=false -backend-config="bucket=$STATE_BUCKET" -backend-config="key=$STATE_KEY" -backend-config=region=us-east-1 -backend-config=encrypt=true -backend-config="dynamodb_table=$LOCK_TABLE"
+          terraform plan -input=false -lock-timeout=3m -out="$RUNNER_TEMP/infra.tfplan"
+          terraform apply -input=false "$RUNNER_TEMP/infra.tfplan"
+          echo "Instancia aprovisionada: $(terraform output -raw instance_id)" >> "$GITHUB_STEP_SUMMARY"

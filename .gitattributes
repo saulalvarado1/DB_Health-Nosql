@@ -1,0 +1,2 @@
+backups/scripts/recovery-drill.sh text eol=lf
+deploy/deploy-release.sh text eol=lf

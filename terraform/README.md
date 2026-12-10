@@ -79,7 +79,21 @@ terraform destroy
 
 ---
 
-## 4. Análisis de Costos
+## 4. Pruebas y estimación del plan
+
+Con Terraform 1.9.5, desde este directorio:
+
+```bash
+terraform init -backend=false -lockfile=readonly
+terraform fmt -check -recursive
+terraform validate
+terraform test -verbose -json > /tmp/db-health-plan.jsonl
+python report_plan.py /tmp/db-health-plan.jsonl /tmp/db-health-infra.md
+```
+
+CI prueba el escenario predeterminado y SSH restringido con proveedores simulados. El presupuesto toma del plan el tipo de máquina, el disco y la IPv4. El informe incluye los precios unitarios y las exclusiones. Para consultar la AMI real con `terraform plan`, ejecuta el workflow desde `main` con la opción AWS y configura `AWS_PLAN_ROLE_ARN` para OIDC con permisos de lectura. Ese plan parte de estado vacío.
+
+## 5. Análisis de Costos
 
 Para la justificación económica exigida por la rúbrica del curso, consulta el documento adjunto:
 📄 [**COSTOS_ESTIMACION.md**](./COSTOS_ESTIMACION.md)

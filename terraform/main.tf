@@ -227,7 +227,7 @@ resource "aws_instance" "db_health_server" {
               # 3. Descarga del repositorio del proyecto
               mkdir -p /opt/db-health-monitor
               cd /opt/db-health-monitor
-              git clone https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-3.git .
+              git init -q
 
               # 4. Creacion del archivo de variables de entorno de produccion
               umask 077
@@ -247,8 +247,9 @@ resource "aws_instance" "db_health_server" {
               ENVFILE
               chmod 600 .env.deploy
 
-              # 5. Despliegue reproducible con Docker Compose
-              docker compose --env-file .env.deploy up --build -d
+              # Release transfiere el commit probado sobre SSH, también para repositorios privados.
+              chown -R ubuntu:ubuntu /opt/db-health-monitor
+              usermod -aG docker ubuntu
               EOF
 
   tags = {

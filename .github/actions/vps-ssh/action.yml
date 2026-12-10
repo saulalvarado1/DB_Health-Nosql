@@ -1,0 +1,37 @@
+name: SSH al VPS verificado
+description: Configura un alias SSH con verificación estricta en el runner efímero
+inputs:
+  host: {required: true, description: Host}
+  user: {required: true, description: Usuario}
+  port: {required: false, default: "22", description: Puerto}
+  key: {required: true, description: Clave privada}
+  known-hosts: {required: true, description: Clave pública verificada del host}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        HOST: ${{ inputs.host }}
+        USER_NAME: ${{ inputs.user }}
+        PORT: ${{ inputs.port }}
+        KEY: ${{ inputs.key }}
+        KNOWN: ${{ inputs.known-hosts }}
+      run: |
+        set -euo pipefail
+        [[ "$HOST" =~ ^[A-Za-z0-9.:-]+$ && "$USER_NAME" =~ ^[a-zA-Z0-9_-]+$ && "$PORT" =~ ^[0-9]+$ ]]
+        : "${KEY:?}" "${KNOWN:?}"
+        umask 077
+        mkdir -p "$HOME/.ssh"
+        printf '%s\n' "$KEY" > "$HOME/.ssh/dbhealth_key"
+        printf '%s\n' "$KNOWN" > "$HOME/.ssh/dbhealth_hosts"
+        cat >> "$HOME/.ssh/config" <<CONFIG
+        Host dbhealth-vps
+          HostName $HOST
+          User $USER_NAME
+          Port $PORT
+          IdentityFile ~/.ssh/dbhealth_key
+          UserKnownHostsFile ~/.ssh/dbhealth_hosts
+          BatchMode yes
+          IdentitiesOnly yes
+          StrictHostKeyChecking yes
+        CONFIG

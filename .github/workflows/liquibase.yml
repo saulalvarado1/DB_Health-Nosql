@@ -5,6 +5,8 @@ on:
     paths:
       - "liquibase/**"
       - ".github/workflows/liquibase.yml"
+  pull_request:
+    paths: ["liquibase/**", ".github/workflows/liquibase.yml"]
   workflow_dispatch:
 
 permissions:
@@ -12,12 +14,12 @@ permissions:
 
 jobs:
   liquibase-migration:
-    name: Execute Liquibase Changelogs on PostgreSQL 16
+    name: Execute Liquibase Changelogs on PostgreSQL 18
     runs-on: ubuntu-latest
 
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: monitor_user
           POSTGRES_PASSWORD: monitor_password_123!
@@ -60,25 +62,17 @@ jobs:
             --changeLogFile=changelog/db.changelog-master.xml \
             history
 
-      - name: Publish Liquibase Execution Summary in Step Summary
+      - name: Generar informe desde DATABASECHANGELOG
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          echo "## 🗄️ Liquibase Database Migration Report" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 📋 Changesets Applied Successfully (3FN Relational Model)" >> $GITHUB_STEP_SUMMARY
-          echo "| ID | Author | Description | Target Tables | Status |" >> $GITHUB_STEP_SUMMARY
-          echo "| :--- | :--- | :--- | :--- | :---: |" >> $GITHUB_STEP_SUMMARY
-          echo "| **01-core-tables** | grupo3 | Core users, engines, databases | \`users\`, \`database_engines\`, \`monitored_databases\`, \`monitoring_schedules\` | ✅ EXECUTED |" >> $GITHUB_STEP_SUMMARY
-          echo "| **02-threshold-tables** | grupo3 | Threshold profiles and rules | \`threshold_profiles\`, \`database_threshold_profiles\`, \`threshold_rules\` | ✅ EXECUTED |" >> $GITHUB_STEP_SUMMARY
-          echo "| **03-metric-tables** | grupo3 | Metric samples and definitions | \`metric_definitions\`, \`metric_samples\`, \`metric_values\` | ✅ EXECUTED |" >> $GITHUB_STEP_SUMMARY
-          echo "| **04-assessment-alerts** | grupo3 | Health assessments and alerts | \`health_assessments\`, \`alerts\` | ✅ EXECUTED |" >> $GITHUB_STEP_SUMMARY
-          echo "| **05-indexes-constraints**| grupo3 | Foreign keys and performance indexes | All 12 tables | ✅ EXECUTED |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "> 🚀 **Liquibase Audit:** All 12 tables in Third Normal Form (3FN) versioned and verified automatically against PostgreSQL 16." >> $GITHUB_STEP_SUMMARY
-
-      - name: Upload Liquibase Reports Artifact
-        uses: actions/upload-artifact@v4
+          docker exec "$PG_CONTAINER" psql -X --csv -v ON_ERROR_STOP=1 -U monitor_user -d db_health_monitor \
+            -c 'SELECT orderexecuted,id,author,filename,exectype,dateexecuted,md5sum FROM databasechangelog ORDER BY orderexecuted' > changesets.csv
+          test "$(wc -l < changesets.csv)" -gt 1
+          echo '### Changesets aplicados en la base de prueba' >> "$GITHUB_STEP_SUMMARY"
+          cat changesets.csv >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
         with:
-          name: liquibase-execution-reports
-          path: |
-            liquibase/report/REPORTE_MIGRACIONES_LIQUIBASE.md
-            liquibase/report/liquibase-execution-report.html
+          name: liquibase-execution-report
+          path: changesets.csv
+          if-no-files-found: error

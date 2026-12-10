@@ -183,6 +183,10 @@ def test_real_redis_mongodb_collection_history_and_alert_lifecycle(
         engine="redis",
         connection_uri=TEST_REDIS_URI,
     )
+    initial_history = client.get(f"/api/v1/databases/{redis_database_id}/history", headers=headers)
+    assert initial_history.status_code == 200
+    assert len(initial_history.json()) == 1
+    initial_sample_id = initial_history.json()[0]["sample_id"]
     first_redis_sample = _collect(client, headers, redis_database_id)
     assert first_redis_sample["metric_count"] == 27
 
@@ -266,8 +270,9 @@ def test_real_redis_mongodb_collection_history_and_alert_lifecycle(
     )
     assert complete_redis_history.status_code == 200, complete_redis_history.text
     redis_samples = complete_redis_history.json()
-    assert len(redis_samples) == 3
-    assert len({sample["sample_id"] for sample in redis_samples}) == 3
+    assert len(redis_samples) == 4  # Una muestra al registrar y tres recolecciones manuales.
+    assert len({sample["sample_id"] for sample in redis_samples}) == 4
+    assert initial_sample_id in {sample["sample_id"] for sample in redis_samples}
 
     mongodb_database_id = _create_database(
         client,
