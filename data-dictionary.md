@@ -1,25 +1,30 @@
 # Diccionario de Datos — Base de Datos Relacional PostgreSQL
 ## DB Health Monitor (v1.0)
 **Institución:** Universidad Privada de Tacna (UPT) — Facultad de Ingeniería (EPIS)  
-**Curso:** SI-783 Base de Datos II  
-**Grupo:** Grupo 3  
-**Motor de Persistencia:** PostgreSQL 16 (Normalizado en Tercera Forma Normal - 3FN)  
+**Curso:** SI-783 Base de Datos II (2026-II)  
+**Docente:** Mag. Ing. Patrick Josué Cuadros Quiroga  
+**Grupo:** Grupo 3 — Alvarado Urbano, Saúl José (2023078332) & Esteban Ramos, Ana Cecilia (2023078688)  
+**Motor de Persistencia:** PostgreSQL (Normalizado en Tercera Forma Normal — 3FN, 13 tablas)  
+**Migraciones Autorizadas:** Alembic `0001`–`0009` (`backend/migrations/versions/`)  
 **Esquema:** `public`  
 
 ---
 
-## 1. Diagrama Entidad-Relación (DER)
+## 1. Diagrama Entidad-Relación (DER — 13 Tablas 3FN)
 
 ```mermaid
 erDiagram
     users ||--o{ monitored_databases : "posee (1:N)"
+    users ||--o{ threshold_profiles : "define (1:N)"
+    users ||--o{ audit_logs : "registra (1:N)"
     database_engines ||--o{ monitored_databases : "tipifica (1:N)"
+    database_engines ||--o{ metric_definitions : "cataloga (1:N)"
+    database_engines ||--o{ threshold_profiles : "asocia (1:N)"
     monitored_databases ||--|| monitoring_schedules : "programa (1:1)"
-    monitored_databases ||--o{ database_threshold_profiles : "asigna (1:1)"
+    monitored_databases ||--|| database_threshold_profiles : "asigna (1:1)"
     threshold_profiles ||--o{ database_threshold_profiles : "asocia (1:N)"
     threshold_profiles ||--o{ threshold_rules : "contiene (1:N)"
     metric_definitions ||--o{ threshold_rules : "define regla (1:N)"
-    database_engines ||--o{ metric_definitions : "cataloga (1:N)"
     monitored_databases ||--o{ metric_samples : "recolecta (1:N)"
     metric_samples ||--o{ metric_values : "contiene valores (1:N)"
     metric_definitions ||--o{ metric_values : "califica metrica (1:N)"
@@ -33,14 +38,30 @@ erDiagram
         varchar email UK
         varchar password_hash
         boolean is_active
-        timestamp created_at
-        timestamp updated_at
+        boolean is_admin
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    audit_logs {
+        uuid id PK
+        uuid actor_user_id FK
+        varchar action
+        varchar resource_type
+        varchar resource_id
+        json details
+        varchar client_ip
+        varchar channel
+        varchar browser
+        varchar device
+        varchar result
+        timestamptz created_at
     }
 
     database_engines {
         varchar id PK
-        varchar name
-        timestamp created_at
+        varchar display_name UK
+        boolean is_enabled
     }
 
     monitored_databases {
@@ -49,7 +70,6 @@ erDiagram
         varchar engine_id FK
         varchar name
         text connection_uri_encrypted
-        integer interval_seconds
         boolean is_enabled
         boolean telegram_notifications_enabled
         varchar telegram_chat_id
@@ -60,17 +80,22 @@ erDiagram
         boolean github_issues_enabled
         varchar github_repository
         text github_token_encrypted
-        timestamp created_at
-        timestamp updated_at
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     monitoring_schedules {
-        uuid monitored_database_id PK, FK
-        timestamp next_run_at
-        timestamp last_run_at
+        uuid id PK
+        uuid monitored_database_id UK, FK
+        integer interval_seconds
+        boolean is_enabled
+        timestamptz next_run_at
+        timestamptz last_run_at
         varchar lease_owner
-        timestamp lease_expires_at
-        timestamp updated_at
+        timestamptz lease_expires_at
+        text last_error
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     metric_definitions {
@@ -82,6 +107,8 @@ erDiagram
         varchar alert_direction
         text description
         boolean is_enabled
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     threshold_profiles {
@@ -90,8 +117,8 @@ erDiagram
         varchar engine_id FK
         varchar name
         boolean is_default
-        timestamp created_at
-        timestamp updated_at
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     threshold_rules {
@@ -100,21 +127,21 @@ erDiagram
         uuid metric_definition_id FK
         numeric warning_value
         numeric critical_value
-        timestamp created_at
-        timestamp updated_at
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     database_threshold_profiles {
         uuid monitored_database_id PK, FK
         uuid threshold_profile_id FK
-        timestamp created_at
-        timestamp updated_at
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     metric_samples {
         uuid id PK
         uuid monitored_database_id FK
-        timestamp collected_at
+        timestamptz collected_at
         boolean collection_succeeded
         text error_message
     }
@@ -131,7 +158,7 @@ erDiagram
         uuid sample_id UK, FK
         integer score
         varchar status
-        timestamp evaluated_at
+        timestamptz evaluated_at
     }
 
     alerts {
@@ -143,216 +170,240 @@ erDiagram
         varchar severity
         varchar status
         text message
-        timestamp resolved_at
-        timestamp created_at
-        timestamp updated_at
+        timestamptz resolved_at
+        timestamptz created_at
+        timestamptz updated_at
     }
 ```
 
 ---
 
-## 2. Detalle Estructural por Tabla
+## 2. Detalle Estructural por Tabla (13 Tablas)
 
 ### Tabla 1: `users`
-Almacena los usuarios administradores de la plataforma con autenticación segura y contraseñas hasheadas.
+Almacena las cuentas de usuarios de la plataforma con contraseñas protegidas mediante Argon2id y control de rol administrativo.
 
 | Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | `id` | `UUID` | NO | — | **PK** | Identificador único del usuario (UUID v4). |
-| `email` | `VARCHAR(255)` | NO | — | **UK** | Correo electrónico de inicio de sesión (único). |
-| `password_hash` | `VARCHAR(255)` | NO | — | — | Contraseña protegida mediante algoritmo **Argon2id**. |
-| `is_active` | `BOOLEAN` | NO | `TRUE` | — | Estado operativo de la cuenta de usuario. |
+| `email` | `VARCHAR(320)` | NO | — | **UK** | Correo electrónico normalizado de inicio de sesión (único). |
+| `password_hash` | `VARCHAR(255)` | NO | — | — | Contraseña hasheada mediante **Argon2id**. |
+| `is_active` | `BOOLEAN` | NO | `TRUE` | — | Estado operativo de la cuenta. |
+| `is_admin` | `BOOLEAN` | NO | `FALSE` | — | Bandera de acceso al panel global de auditoría administrativa (migración `0008`). |
 | `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha y hora de registro en UTC. |
-| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha y hora de la última modificación. |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha y hora de última modificación. |
 
-* **Restricciones:** `uq_users_email` (UNIQUE).
-
----
-
-### Tabla 2: `database_engines`
-Catálogo maestro de motores de bases de datos NoSQL y en memoria soportados.
-
-| Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| `id` | `VARCHAR(40)` | NO | — | **PK** | Identificador del motor (`mongodb`, `redis`). |
-| `name` | `VARCHAR(100)` | NO | — | — | Nombre legible comercial del motor. |
-| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de registro del motor en el catálogo. |
+* **Restricciones / Índices:** `ix_users_email` (`UNIQUE` sobre `email`).
 
 ---
 
-### Tabla 3: `monitored_databases`
-Instancias de bases de datos registradas por cada usuario para su monitoreo continuo.
+### Tabla 2: `audit_logs`
+Bitácora inmutable de accesos, visitas, operaciones de bases de datos, cambios de umbrales y comandos de integraciones (migraciones `0008` y `0009`).
 
 | Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `id` | `UUID` | NO | — | **PK** | Identificador único de la base de datos monitoreada. |
-| `owner_id` | `UUID` | NO | — | **FK** | Referencia a `users(id)` (Aislamiento de propiedad). |
-| `engine_id` | `VARCHAR(40)` | NO | — | **FK** | Referencia a `database_engines(id)`. |
+| `id` | `UUID` | NO | — | **PK** | Identificador único del evento de auditoría. |
+| `actor_user_id` | `UUID` | SÍ | `NULL` | **FK** | Referencia a `users(id)` (`ON DELETE SET NULL`). |
+| `action` | `VARCHAR(80)` | NO | — | — | Código de acción auditada (`auth.login`, `database.create`, `telegram.command`, etc.). |
+| `resource_type` | `VARCHAR(80)` | NO | — | — | Tipo de recurso afectado (`user`, `monitored_database`, `alert`, `page`, etc.). |
+| `resource_id` | `VARCHAR(120)` | SÍ | `NULL` | — | Identificador del recurso afectado. |
+| `details` | `JSON` | SÍ | `NULL` | — | Metadatos no sensibles del evento (campos modificados, conteos, repositorio). |
+| `client_ip` | `VARCHAR(45)` | SÍ | `NULL` | — | Dirección IPv4/IPv6 observada del cliente. |
+| `channel` | `VARCHAR(16)` | SÍ | `NULL` | — | Canal de acceso (`web`, `vscode`, `telegram`, `api`). |
+| `browser` | `VARCHAR(24)` | SÍ | `NULL` | — | Navegador o cliente detectado. |
+| `device` | `VARCHAR(24)` | SÍ | `NULL` | — | Tipo de dispositivo (`desktop`, `mobile`, `bot`, `cli`). |
+| `result` | `VARCHAR(16)` | SÍ | `NULL` | — | Resultado de la operación (`success`, `failure`, `received`). |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Marca temporal del evento en UTC. |
+
+* **Índices:** `ix_audit_logs_actor_user_id`, `ix_audit_logs_action`, `ix_audit_logs_created_at`.
+
+---
+
+### Tabla 3: `database_engines`
+Catálogo maestro de motores NoSQL y en memoria soportados en V1.0.
+
+| Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `id` | `VARCHAR(40)` | NO | — | **PK** | Identificador técnico del motor (`mongodb`, `redis`). |
+| `display_name` | `VARCHAR(80)` | NO | — | **UK** | Nombre legible comercial (`MongoDB`, `Redis`). |
+| `is_enabled` | `BOOLEAN` | NO | `TRUE` | — | Habilitación del motor en la plataforma. |
+
+---
+
+### Tabla 4: `monitored_databases`
+Instancias registradas por cada usuario para monitoreo continuo, con credenciales cifradas y configuración aislada de notificaciones.
+
+| Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `id` | `UUID` | NO | — | **PK** | Identificador único de la instancia monitoreada. |
+| `owner_id` | `UUID` | NO | — | **FK** | Referencia a `users(id)` (`ON DELETE CASCADE`, aislamiento multiusuario). |
+| `engine_id` | `VARCHAR(40)` | NO | — | **FK** | Referencia a `database_engines(id)` (`ON DELETE RESTRICT`). |
 | `name` | `VARCHAR(120)` | NO | — | — | Nombre asignado por el usuario a la instancia. |
-| `connection_uri_encrypted` | `TEXT` | NO | — | — | Cadena de conexión cifrada simétricamente con **AES-128 Fernet**. |
-| `interval_seconds` | `INTEGER` | NO | `30` | — | Frecuencia de recolección en segundos (10 a 86400s). |
-| `is_enabled` | `BOOLEAN` | NO | `TRUE` | — | Bandera para pausar o activar el monitoreo del worker. |
-| `telegram_notifications_enabled` | `BOOLEAN` | NO | `FALSE` | — | Habilita el despacho de alertas a Telegram. |
-| `telegram_chat_id` | `VARCHAR(100)` | SÍ | `NULL` | — | Identificador de chat o canal de Telegram receptor. |
-| `telegram_bot_token_encrypted` | `TEXT` | SÍ | `NULL` | — | Token personalizado del bot cifrado en reposo. |
-| `notify_on_warning` | `BOOLEAN` | NO | `FALSE` | — | Si despacha mensajes ante eventos de Advertencia. |
-| `notify_on_critical` | `BOOLEAN` | NO | `TRUE` | — | Si despacha mensajes ante eventos Críticos. |
-| `notify_on_recovery` | `BOOLEAN` | NO | `TRUE` | — | Si despacha mensaje cuando la instancia se recupera. |
-| `github_issues_enabled` | `BOOLEAN` | NO | `FALSE` | — | Habilita apertura de tickets de incidente en GitHub. |
-| `github_repository` | `VARCHAR(200)` | SÍ | `NULL` | — | Repositorio GitHub de destino (`owner/repo`). |
-| `github_token_encrypted` | `TEXT` | SÍ | `NULL` | — | Token de acceso (PAT) cifrado en reposo con AES-128. |
+| `connection_uri_encrypted` | `TEXT` | NO | — | — | URI de conexión cifrada en reposo con **Fernet (AES-128-CBC + HMAC-SHA256)**. |
+| `is_enabled` | `BOOLEAN` | NO | `TRUE` | — | Activa o pausa la instancia. |
+| `telegram_notifications_enabled` | `BOOLEAN` | NO | `FALSE` | — | Habilita alertas hacia Telegram (migración `0006`). |
+| `telegram_chat_id` | `VARCHAR(100)` | SÍ | `NULL` | — | Chat ID de usuario, grupo o canal destino. |
+| `telegram_bot_token_encrypted` | `TEXT` | SÍ | `NULL` | — | Bot Token personalizado cifrado con Fernet. |
+| `notify_on_warning` | `BOOLEAN` | NO | `FALSE` | — | Envía alertas en transiciones a `warning`. |
+| `notify_on_critical` | `BOOLEAN` | NO | `TRUE` | — | Envía alertas en transiciones a `critical`. |
+| `notify_on_recovery` | `BOOLEAN` | NO | `TRUE` | — | Envía aviso de recuperación cuando el estado vuelve a `healthy`. |
+| `github_issues_enabled` | `BOOLEAN` | NO | `FALSE` | — | Habilita creación automática de GitHub Issues ante alertas críticas (migración `0007`). |
+| `github_repository` | `VARCHAR(200)` | SÍ | `NULL` | — | Repositorio normalizado en formato `owner/repo`. |
+| `github_token_encrypted` | `TEXT` | SÍ | `NULL` | — | Personal Access Token (PAT) de GitHub cifrado con Fernet. |
 | `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de registro. |
-| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de actualización de configuración. |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de última modificación. |
 
-* **Restricciones:** `uq_monitored_database_owner_engine_name` (UNIQUE compuesto `owner_id, engine_id, name`).
-* **Índices:** `ix_monitored_databases_owner_id`.
-
----
-
-### Tabla 4: `monitoring_schedules`
-Planificador concurrente para la reserva atómica de recolecciones de los workers de fondo.
-
-| Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| `monitored_database_id` | `UUID` | NO | — | **PK, FK** | Referencia 1:1 a `monitored_databases(id)`. |
-| `next_run_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Marca de tiempo del próximo ciclo de recolección. |
-| `last_run_at` | `TIMESTAMPTZ` | SÍ | `NULL` | — | Marca de tiempo del último ciclo exitoso. |
-| `lease_owner` | `VARCHAR(100)` | SÍ | `NULL` | — | Identificador del worker que adquirió el bloqueo. |
-| `lease_expires_at` | `TIMESTAMPTZ` | SÍ | `NULL` | — | Tiempo límite del arrendamiento temporal. |
-| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Última actualización del planificador. |
-
-* **Índices:** `ix_schedules_next_run_lease` (`next_run_at, lease_expires_at`). Permite reservas rápidas mediante `SELECT ... FOR UPDATE SKIP LOCKED`.
+* **Restricciones / Índices:** `uq_monitored_database_owner_engine_name` (`UNIQUE (owner_id, engine_id, name)`), `ix_monitored_databases_owner_id`, `ix_monitored_databases_engine_id`.
 
 ---
 
-### Tabla 5: `metric_definitions`
-Catálogo unificado de las 47 métricas técnicas extraídas de MongoDB y Redis.
+### Tabla 5: `monitoring_schedules`
+Planificador concurrente 1:1 para reserva atómica de tareas por workers mediante arrendamientos (*leases*) y `SELECT ... FOR UPDATE OF monitoring_schedules SKIP LOCKED`.
 
 | Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `id` | `UUID` | NO | — | **PK** | Identificador de la definición de métrica. |
-| `engine_id` | `VARCHAR(40)` | NO | — | **FK** | Referencia a `database_engines(id)`. |
-| `code` | `VARCHAR(80)` | NO | — | — | Código normalizado (`memory_usage_percent`, etc.). |
-| `display_name` | `VARCHAR(120)` | NO | — | — | Nombre legible para la interfaz gráfica. |
-| `unit` | `VARCHAR(40)` | NO | — | — | Unidad de medida (`percent`, `bytes`, `clients`). |
-| `alert_direction` | `VARCHAR(20)` | NO | — | — | Dirección de riesgo (`above` si sube, `below` si baja). |
-| `description` | `TEXT` | NO | — | — | Explicación técnica de la métrica y su impacto. |
-| `is_enabled` | `BOOLEAN` | NO | `TRUE` | — | Habilitación en la recolección. |
-
-* **Restricciones:** `uq_metric_definitions_engine_code` (UNIQUE `engine_id, code`).
-
----
-
-### Tabla 6: `threshold_profiles`
-Perfiles reutilizables de umbrales que definen las políticas de advertencia y estado crítico.
-
-| Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| `id` | `UUID` | NO | — | **PK** | Identificador del perfil de umbrales. |
-| `owner_id` | `UUID` | NO | — | **FK** | Referencia a `users(id)`. |
-| `engine_id` | `VARCHAR(40)` | NO | — | **FK** | Referencia a `database_engines(id)`. |
-| `name` | `VARCHAR(100)` | NO | — | — | Nombre del perfil (ej: "Predeterminado"). |
-| `is_default` | `BOOLEAN` | NO | `FALSE` | — | Indica si es el perfil asignado automáticamente al crear BD. |
+| `id` | `UUID` | NO | — | **PK** | Identificador único de la programación. |
+| `monitored_database_id` | `UUID` | NO | — | **UK, FK** | Referencia 1:1 a `monitored_databases(id)` (`ON DELETE CASCADE`). |
+| `interval_seconds` | `INTEGER` | NO | `30` | — | Frecuencia de recolección en segundos (`CHECK >= 10`). |
+| `is_enabled` | `BOOLEAN` | NO | `TRUE` | — | Habilita o pausa la ejecución programada. |
+| `next_run_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Marca temporal del próximo ciclo vencido. |
+| `last_run_at` | `TIMESTAMPTZ` | SÍ | `NULL` | — | Última ejecución completada. |
+| `lease_owner` | `VARCHAR(120)` | SÍ | `NULL` | — | Identificador del worker que mantiene el arrendamiento activo. |
+| `lease_expires_at` | `TIMESTAMPTZ` | SÍ | `NULL` | — | Expiración del arrendamiento para tolerancia a fallos. |
+| `last_error` | `TEXT` | SÍ | `NULL` | — | Diagnóstico seguro del último fallo de ejecución del worker. |
 | `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de creación. |
-| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de última edición. |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de última actualización. |
+
+* **Check Constraints / Índices:** `ck_monitoring_schedule_interval_min` (`interval_seconds >= 10`), `ix_monitoring_schedules_due (is_enabled, next_run_at)`.
 
 ---
 
-### Tabla 7: `threshold_rules`
-Reglas específicas asignadas a cada métrica dentro de un perfil de umbrales.
+### Tabla 6: `metric_definitions`
+Catálogo maestro de las **47 métricas técnicas normalizadas** (20 de MongoDB y 27 de Redis, sembradas en migraciones `0001`, `0004` y `0005`).
 
 | Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `id` | `UUID` | NO | — | **PK** | Identificador de la regla de umbral. |
-| `profile_id` | `UUID` | NO | — | **FK** | Referencia a `threshold_profiles(id)`. |
-| `metric_definition_id` | `UUID` | NO | — | **FK** | Referencia a `metric_definitions(id)`. |
-| `warning_value` | `NUMERIC(18,6)` | NO | — | — | Valor numérico que dispara estado Advertencia (*Warning*). |
-| `critical_value` | `NUMERIC(18,6)` | NO | — | — | Valor numérico que dispara estado Crítico (*Critical*). |
+| `id` | `UUID` | NO | — | **PK** | Identificador único de la definición. |
+| `engine_id` | `VARCHAR(40)` | NO | — | **FK** | Referencia a `database_engines(id)` (`ON DELETE RESTRICT`). |
+| `code` | `VARCHAR(100)` | NO | — | — | Código normalizado (`memory_usage_percent`, `connections_usage_percent`, etc.). |
+| `display_name` | `VARCHAR(120)` | NO | — | — | Nombre legible para la UI. |
+| `unit` | `VARCHAR(30)` | NO | — | — | Unidad (`percent`, `MB`, `bytes`, `clients`, `seconds`, etc.). |
+| `alert_direction` | `VARCHAR(10)` | NO | — | — | Dirección de severidad (`above` o `below`). |
+| `description` | `TEXT` | SÍ | `NULL` | — | Descripción técnica de la métrica. |
+| `is_enabled` | `BOOLEAN` | NO | `TRUE` | — | Habilitación de la métrica en recolección. |
 | `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de creación. |
 | `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de actualización. |
 
-* **Restricciones:** `uq_threshold_rule_profile_metric` (UNIQUE `profile_id, metric_definition_id`).
+* **Restricciones:** `uq_metric_definition_engine_code` (`UNIQUE (engine_id, code)`), `ck_metric_definition_alert_direction` (`alert_direction IN ('above', 'below')`).
 
 ---
 
-### Tabla 8: `database_threshold_profiles`
-Asociación entre cada base de datos monitoreada y su perfil de umbrales activo.
+### Tabla 7: `threshold_profiles`
+Perfiles reutilizables de umbrales por usuario y motor. Al personalizar una instancia se clona un perfil exclusivo para no afectar otras instancias.
 
 | Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `monitored_database_id` | `UUID` | NO | — | **PK, FK** | Referencia a `monitored_databases(id)`. |
-| `threshold_profile_id` | `UUID` | NO | — | **FK** | Referencia a `threshold_profiles(id)`. |
+| `id` | `UUID` | NO | — | **PK** | Identificador del perfil. |
+| `owner_id` | `UUID` | NO | — | **FK** | Referencia a `users(id)` (`ON DELETE CASCADE`). |
+| `engine_id` | `VARCHAR(40)` | NO | — | **FK** | Referencia a `database_engines(id)` (`ON DELETE RESTRICT`). |
+| `name` | `VARCHAR(120)` | NO | — | — | Nombre del perfil (`Predeterminado` o personalizado). |
+| `is_default` | `BOOLEAN` | NO | `FALSE` | — | Marca el perfil predeterminado por `(owner_id, engine_id)`. |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de creación. |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de actualización. |
+
+* **Restricciones / Índices:** `uq_threshold_profile_owner_engine_name`, índice único parcial `uq_threshold_profiles_default_per_engine_owner` (`WHERE is_default = TRUE`).
+
+---
+
+### Tabla 8: `threshold_rules`
+Reglas numéricas individuales asociadas a una métrica dentro de un perfil de umbrales.
+
+| Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `id` | `UUID` | NO | — | **PK** | Identificador de la regla. |
+| `profile_id` | `UUID` | NO | — | **FK** | Referencia a `threshold_profiles(id)` (`ON DELETE CASCADE`). |
+| `metric_definition_id` | `UUID` | NO | — | **FK** | Referencia a `metric_definitions(id)` (`ON DELETE RESTRICT`). |
+| `warning_value` | `NUMERIC(18,6)` | NO | — | — | Umbral numérico de advertencia (*Warning*). |
+| `critical_value` | `NUMERIC(18,6)` | NO | — | — | Umbral numérico crítico (*Critical*). |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de creación. |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de actualización. |
+
+* **Restricciones:** `uq_threshold_rule_profile_metric` (`UNIQUE (profile_id, metric_definition_id)`).
+
+---
+
+### Tabla 9: `database_threshold_profiles`
+Tabla de asociación 1:1 que vincula cada instancia monitoreada con su perfil de umbrales vigente.
+
+| Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `monitored_database_id` | `UUID` | NO | — | **PK, FK** | Referencia a `monitored_databases(id)` (`ON DELETE CASCADE`). |
+| `threshold_profile_id` | `UUID` | NO | — | **FK** | Referencia a `threshold_profiles(id)` (`ON DELETE RESTRICT`). |
 | `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de asignación. |
 | `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de actualización. |
 
 ---
 
-### Tabla 9: `metric_samples`
-Registros históricos inmutables de cada ciclo de recolección de telemetría.
+### Tabla 10: `metric_samples`
+Encabezado histórico inmutable (*append-only*) de cada ciclo de recolección ejecutado.
 
 | Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | `id` | `UUID` | NO | — | **PK** | Identificador único de la muestra. |
-| `monitored_database_id` | `UUID` | NO | — | **FK** | Referencia a `monitored_databases(id)`. |
-| `collected_at` | `TIMESTAMPTZ` | NO | — | — | Timestamp exacto en UTC del ciclo de recolección. |
-| `collection_succeeded` | `BOOLEAN` | NO | — | — | `TRUE` si la conexión y lectura fueron exitosas. |
-| `error_message` | `TEXT` | SÍ | `NULL` | — | Descripción del fallo si la conexión se interrumpió. |
+| `monitored_database_id` | `UUID` | NO | — | **FK** | Referencia a `monitored_databases(id)` (`ON DELETE CASCADE`). |
+| `collected_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Marca temporal exacta de recolección en UTC. |
+| `collection_succeeded` | `BOOLEAN` | NO | — | — | Indica si la lectura remota tuvo éxito. |
+| `error_message` | `TEXT` | SÍ | `NULL` | — | Diagnóstico seguro (sin credenciales) cuando falla la recolección. |
 
 * **Índices:** `ix_metric_samples_database_collected` (`monitored_database_id, collected_at`).
 
 ---
 
-### Tabla 10: `metric_values`
-Almacenamiento atómico de cada valor numérico individual capturado en una muestra.
+### Tabla 11: `metric_values`
+Valores numéricos atómicos por métrica dentro de una muestra (cumplimiento estricto de 1FN/3FN).
 
 | Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `id` | `UUID` | NO | — | **PK** | Identificador del registro atómico. |
-| `sample_id` | `UUID` | NO | — | **FK** | Referencia a `metric_samples(id)`. |
-| `metric_definition_id` | `UUID` | NO | — | **FK** | Referencia a `metric_definitions(id)`. |
-| `numeric_value` | `NUMERIC(20,6)` | NO | — | — | Valor cuantitativo recolectado en ese ciclo. |
+| `id` | `UUID` | NO | — | **PK** | Identificador del valor atómico. |
+| `sample_id` | `UUID` | NO | — | **FK** | Referencia a `metric_samples(id)` (`ON DELETE CASCADE`). |
+| `metric_definition_id` | `UUID` | NO | — | **FK** | Referencia a `metric_definitions(id)` (`ON DELETE RESTRICT`). |
+| `numeric_value` | `NUMERIC(20,6)` | NO | — | — | Valor numérico normalizado recolectado. |
 
-* **Restricciones:** `uq_metric_value_sample_definition` (UNIQUE `sample_id, metric_definition_id`).
+* **Restricciones:** `uq_metric_value_sample_definition` (`UNIQUE (sample_id, metric_definition_id)`).
 
 ---
 
-### Tabla 11: `health_assessments`
-Evaluación consolidada del Health Score (0 a 100) derivada de cada muestra de métricas.
+### Tabla 12: `health_assessments`
+Resultado consolidado del motor determinista de puntaje de salud (0 a 100) para cada muestra.
 
 | Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | `id` | `UUID` | NO | — | **PK** | Identificador de la evaluación. |
-| `sample_id` | `UUID` | NO | — | **UK, FK** | Referencia 1:1 a `metric_samples(id)`. |
-| `score` | `INTEGER` | NO | — | — | Puntaje consolidado entre 0 y 100 puntos. |
-| `status` | `VARCHAR(20)` | NO | — | — | Estado operativo (`healthy`, `warning`, `critical`). |
-| `evaluated_at` | `TIMESTAMPTZ` | NO | — | — | Timestamp en que se calculó la salud. |
+| `sample_id` | `UUID` | NO | — | **UK, FK** | Referencia 1:1 a `metric_samples(id)` (`ON DELETE CASCADE`). |
+| `score` | `INTEGER` | NO | — | — | Puntaje determinista entre `0` y `100`. |
+| `status` | `VARCHAR(20)` | NO | — | — | Estado (`healthy`, `warning`, `critical`, `unknown`). |
+| `evaluated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de cálculo de la evaluación. |
 
-* **Check Constraints:**  
-  * `ck_health_assessment_score_range`: `score >= 0 AND score <= 100`  
-  * `ck_health_assessment_status`: `status IN ('healthy', 'warning', 'critical', 'unknown')`
+* **Check Constraints:** `ck_health_assessment_score_range` (`score >= 0 AND score <= 100`), `ck_health_assessment_status` (`status IN ('healthy', 'warning', 'critical', 'unknown')`).
 
 ---
 
-### Tabla 12: `alerts`
-Ciclo de vida de incidentes y alarmas generadas ante degradación de salud o violaciones de umbral.
+### Tabla 13: `alerts`
+Ciclo de vida de incidentes generados por violación de umbrales, pérdida de conectividad o incidencias forenses sanitizadas.
 
 | Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | `id` | `UUID` | NO | — | **PK** | Identificador único de la alerta. |
-| `monitored_database_id` | `UUID` | NO | — | **FK** | Referencia a `monitored_databases(id)`. |
-| `sample_id` | `UUID` | SÍ | `NULL` | **FK** | Referencia a la muestra que originó el incidente. |
-| `threshold_rule_id` | `UUID` | SÍ | `NULL` | **FK** | Regla que fue sobrepasada (si aplica). |
-| `deduplication_key` | `VARCHAR(120)` | NO | — | — | Clave única de condición para evitar alertas repetidas en bucle. |
-| `severity` | `VARCHAR(20)` | NO | — | — | Nivel de gravedad (`warning`, `critical`). |
-| `status` | `VARCHAR(20)` | NO | `'open'` | — | Ciclo de vida (`open`, `acknowledged`, `resolved`). |
-| `message` | `TEXT` | NO | — | — | Explicación legible del incidente. |
-| `resolved_at` | `TIMESTAMPTZ` | SÍ | `NULL` | — | Fecha y hora en que la condición volvió a la normalidad. |
-| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de apertura de la alerta. |
-| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Última actualización de estado. |
+| `monitored_database_id` | `UUID` | NO | — | **FK** | Referencia a `monitored_databases(id)` (`ON DELETE CASCADE`). |
+| `sample_id` | `UUID` | SÍ | `NULL` | **FK** | Muestra que originó o actualizó el incidente (`ON DELETE SET NULL`). |
+| `threshold_rule_id` | `UUID` | SÍ | `NULL` | **FK** | Regla de umbral disparadora (`ON DELETE SET NULL`). |
+| `deduplication_key` | `VARCHAR(160)` | NO | — | — | Clave estable de condición para evitar alertas duplicadas activas (migración `0003`). |
+| `severity` | `VARCHAR(20)` | NO | — | — | Severidad (`warning`, `critical`). |
+| `status` | `VARCHAR(20)` | NO | `'open'` | — | Estado (`open`, `acknowledged`, `resolved`). |
+| `message` | `TEXT` | NO | — | — | Mensaje descriptivo del incidente sin exposición de datos sensibles. |
+| `resolved_at` | `TIMESTAMPTZ` | SÍ | `NULL` | — | Marca temporal de resolución automática. |
+| `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de creación. |
+| `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Última actualización. |
 
-* **Check Constraints:**  
-  * `ck_alert_severity`: `severity IN ('warning', 'critical')`  
-  * `ck_alert_status`: `status IN ('open', 'acknowledged', 'resolved')`  
-* **Índices y Clave de Deduplicación:**  
-  * `uq_alerts_database_dedup_active`: Índice único parcial en `(monitored_database_id, deduplication_key)` para alertas en estado `('open', 'acknowledged')`. Impide generar spam de alertas mientras el incidente siga abierto.
-  * `ix_alerts_database_status`: Búsqueda indexada por base de datos y estado.
+* **Check Constraints:** `ck_alert_severity`, `ck_alert_status`.
+* **Índices:** `ix_alerts_database_status (monitored_database_id, status)` e índice único parcial `uq_alerts_active_deduplication` sobre `(monitored_database_id, deduplication_key) WHERE status IN ('open', 'acknowledged')`.
