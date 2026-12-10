@@ -4,7 +4,7 @@
 
 - **Total de clases documentadas:** `98`
 - **Total de propiedades / atributos anotados:** `361`
-- **Total de métodos:** `130`
+- **Total de métodos:** `131`
 
 ---
 
@@ -909,7 +909,8 @@
   - `poll_updates() -> None` — Obtiene y procesa nuevos mensajes y clics de botones en Telegram.
   - `_send_response(chat_id: int | str, text: str, reply_markup: dict[str, Any] | None) -> None`
   - `_answer_callback_query(callback_query_id: str, text: str) -> None`
-  - `_record_command(name: str) -> None`
+  - `_resolve_actor_user_id(session: Session, chat_id: int | str | None) -> UUID | None`
+  - `_record_command(name: str, chat_id: int | str | None) -> None`
   - `_handle_message(message: dict[str, Any]) -> None`
   - `_cmd_help(chat_id: int | str) -> None`
   - `_cmd_ping(chat_id: int | str) -> None`
