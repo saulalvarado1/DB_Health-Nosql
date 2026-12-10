@@ -260,9 +260,9 @@ class TelegramBotListener:
                     .first()
                 )
 
-                score = 100
-                status_icon = "🟢"
-                status_label = "Saludable"
+                score = 0
+                status_icon = "⚪"
+                status_label = "Sin evaluar"
 
                 if last_sample:
                     assessment = (
@@ -278,6 +278,9 @@ class TelegramBotListener:
                         elif assessment.status == "warning":
                             status_icon = "🟡"
                             status_label = "Advertencia"
+                        elif assessment.status == "healthy":
+                            status_icon = "🟢"
+                            status_label = "Saludable"
 
                 engine_icon = "🍃" if db.engine_id == "mongodb" else "⚡"
                 lines.append(

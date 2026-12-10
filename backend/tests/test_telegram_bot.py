@@ -244,3 +244,36 @@ def test_telegram_bot_ack_callback_hides_internal_exception_details() -> None:
     reply = mock_answer.call_args[0][1]
     assert "sqlalchemy" not in reply
     assert "No fue posible reconocer" in reply
+
+
+def test_telegram_cmd_status_marks_unassessed_database_as_sin_evaluar() -> None:
+    listener = TelegramBotListener(bot_token="global_token", is_global_bot=True)
+    mock_send = MagicMock()
+    listener._send_response = mock_send  # type: ignore[method-assign]
+
+    db = MagicMock()
+    db.id = uuid4()
+    db.name = "Redis Nuevo"
+    db.engine_id = "redis"
+    db.is_enabled = True
+    db.telegram_notifications_enabled = True
+    db.telegram_chat_id = "111111"
+    db.telegram_bot_token_encrypted = None
+
+    mock_session = MagicMock()
+    mock_session.__enter__.return_value = mock_session
+
+    db_query = MagicMock()
+    db_query.filter.return_value.all.return_value = [db]
+    sample_query = MagicMock()
+    sample_query.filter.return_value.order_by.return_value.first.return_value = None
+    mock_session.query.side_effect = [db_query, sample_query]
+    listener._session_factory = MagicMock(return_value=mock_session)
+
+    listener._cmd_status(111111)
+
+    mock_send.assert_called_once()
+    message_text = mock_send.call_args[0][1]
+    assert "Redis Nuevo" in message_text
+    assert "Sin evaluar" in message_text
+    assert "0/100" in message_text

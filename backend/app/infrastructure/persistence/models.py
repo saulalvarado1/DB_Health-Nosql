@@ -136,13 +136,21 @@ class MonitoredDatabase(TimestampedModel, Base):
     owner: Mapped[User] = relationship(back_populates="monitored_databases")
     engine: Mapped[DatabaseEngine] = relationship(back_populates="monitored_databases")
     schedule: Mapped["MonitoringSchedule"] = relationship(
-        back_populates="monitored_database", cascade="all, delete-orphan", uselist=False
+        back_populates="monitored_database",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        uselist=False,
     )
     threshold_assignment: Mapped["DatabaseThresholdProfile"] = relationship(
-        back_populates="monitored_database", cascade="all, delete-orphan", uselist=False
+        back_populates="monitored_database",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        uselist=False,
     )
     samples: Mapped[list["MetricSample"]] = relationship(
-        back_populates="monitored_database", cascade="all, delete-orphan"
+        back_populates="monitored_database",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     alerts: Mapped[list["Alert"]] = relationship(
         back_populates="monitored_database", passive_deletes=True
@@ -236,7 +244,7 @@ class ThresholdProfile(TimestampedModel, Base):
     owner: Mapped[User] = relationship(back_populates="threshold_profiles")
     engine: Mapped[DatabaseEngine] = relationship(back_populates="threshold_profiles")
     rules: Mapped[list["ThresholdRule"]] = relationship(
-        back_populates="profile", cascade="all, delete-orphan"
+        back_populates="profile", cascade="all, delete-orphan", passive_deletes=True
     )
     assignments: Mapped[list["DatabaseThresholdProfile"]] = relationship(back_populates="profile")
 
@@ -263,7 +271,9 @@ class ThresholdRule(TimestampedModel, Base):
 
     profile: Mapped[ThresholdProfile] = relationship(back_populates="rules")
     metric_definition: Mapped[MetricDefinition] = relationship(back_populates="threshold_rules")
-    alerts: Mapped[list["Alert"]] = relationship(back_populates="threshold_rule")
+    alerts: Mapped[list["Alert"]] = relationship(
+        back_populates="threshold_rule", passive_deletes=True
+    )
 
 
 class DatabaseThresholdProfile(TimestampedModel, Base):
@@ -307,12 +317,15 @@ class MetricSample(Base):
 
     monitored_database: Mapped[MonitoredDatabase] = relationship(back_populates="samples")
     values: Mapped[list["MetricValue"]] = relationship(
-        back_populates="sample", cascade="all, delete-orphan"
+        back_populates="sample", cascade="all, delete-orphan", passive_deletes=True
     )
     health_assessment: Mapped["HealthAssessment"] = relationship(
-        back_populates="sample", cascade="all, delete-orphan", uselist=False
+        back_populates="sample",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        uselist=False,
     )
-    alerts: Mapped[list["Alert"]] = relationship(back_populates="sample")
+    alerts: Mapped[list["Alert"]] = relationship(back_populates="sample", passive_deletes=True)
 
 
 class MetricValue(Base):
