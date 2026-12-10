@@ -67,7 +67,7 @@ function createBaseVscodeMock(extras = {}) {
 
 test('package.json declara @dbhealth chatParticipant y herramientas de solo lectura', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.2.0');
+  assert.equal(pkg.version, '1.3.0');
   assert.ok(Array.isArray(pkg.contributes.chatParticipants));
   assert.equal(pkg.contributes.chatParticipants[0].id, 'dbhealth.assistant');
   assert.equal(pkg.contributes.chatParticipants[0].name, 'dbhealth');
@@ -188,4 +188,24 @@ test('activate funciona sin error cuando vscode.chat o vscode.lm no están dispo
   for (const sub of subscriptions) {
     if (sub && typeof sub.dispose === 'function') sub.dispose();
   }
+});
+
+test('buildTrendChartSeries lee health_score/collected_at en orden cronológico y buildTrendChartHtml escapa XSS', () => {
+  const ext = loadExtensionWithMockedVscode(createBaseVscodeMock());
+
+  const history = [
+    { collected_at: '2026-12-10T10:05:00Z', health_score: 50 },
+    { collected_at: '2026-12-10T10:00:00Z', health_score: 100 }
+  ];
+  const series = ext.buildTrendChartSeries(history, 80);
+  assert.deepEqual(series.scores, [100, 50]);
+  assert.equal(series.count, 2);
+
+  const html = ext.buildTrendChartHtml(
+    { name: '<script>alert(1)</script>', engine: 'redis', score: 50, status: 'warning' },
+    history
+  );
+  assert.match(html, /Content-Security-Policy/);
+  assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
 });

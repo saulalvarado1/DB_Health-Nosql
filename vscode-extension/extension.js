@@ -1,6 +1,192 @@
 const vscode = require('vscode');
+const crypto = require('crypto');
 const https = require('https');
 const http = require('http');
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildTrendChartSeries(history, fallbackScore = 100) {
+  const rawSamples = Array.isArray(history) && history.length > 0
+    ? history
+    : [{ health_score: fallbackScore, collected_at: new Date().toISOString() }];
+
+  const ordered = [...rawSamples].sort((a, b) => {
+    const timeA = Date.parse(a.collected_at || a.evaluated_at || '');
+    const timeB = Date.parse(b.collected_at || b.evaluated_at || '');
+    if (Number.isNaN(timeA) || Number.isNaN(timeB)) return 0;
+    return timeA - timeB;
+  });
+
+  const labels = ordered.map((sample, index) => {
+    const rawDate = sample.collected_at || sample.evaluated_at;
+    if (!rawDate) return `#${index + 1}`;
+    const parsed = new Date(rawDate);
+    return Number.isNaN(parsed.getTime()) ? String(rawDate) : parsed.toLocaleTimeString();
+  });
+
+  const scores = ordered.map((sample) => {
+    const value = sample.health_score ?? sample.score ?? fallbackScore ?? 100;
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : 100;
+  });
+
+  return { labels, scores, count: ordered.length };
+}
+
+function buildTrendChartHtml(db, history) {
+  const nonce = crypto.randomBytes(16).toString('base64');
+  const score = Number.isFinite(Number(db.score)) ? Number(db.score) : 100;
+  const engine = String(db.engine || 'nosql');
+  const status = String(db.status || 'OK').toUpperCase();
+  const safeName = escapeHtml(db.name || 'Base de datos');
+  const safeEngine = escapeHtml(engine.toUpperCase());
+  const safeStatus = escapeHtml(status);
+  const { labels, scores, count } = buildTrendChartSeries(history, score);
+  const labelsJson = JSON.stringify(labels).replace(/</g, '\\u003c');
+  const scoresJson = JSON.stringify(scores).replace(/</g, '\\u003c');
+  const engineColor = engine === 'redis' ? '#ef4444' : '#10b981';
+
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}' https://cdn.jsdelivr.net;">
+  <title>Tendencia de Salud - ${safeName}</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      padding: 24px;
+      color: var(--vscode-foreground, #ccc);
+      background-color: var(--vscode-editor-background, #1e1e1e);
+      margin: 0;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--vscode-panel-border, #333);
+      padding-bottom: 16px;
+      margin-bottom: 24px;
+    }
+    .title {
+      font-size: 22px;
+      font-weight: 600;
+      color: var(--vscode-editor-foreground, #fff);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      font-size: 13px;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      font-weight: 600;
+      background: ${score >= 80 ? 'rgba(16, 185, 129, 0.2)' : score >= 50 ? 'rgba(245, 158, 11, 0.2)' : 'rgba(239, 68, 68, 0.2)'};
+      color: ${score >= 80 ? '#34d399' : score >= 50 ? '#fbbf24' : '#f87171'};
+      border: 1px solid currentColor;
+    }
+    .chart-box {
+      background: var(--vscode-editorWidget-background, #252526);
+      border: 1px solid var(--vscode-widget-border, #3c3c3c);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    canvas {
+      width: 100% !important;
+      height: 280px !important;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 16px;
+      margin-top: 24px;
+    }
+    .stat-card {
+      background: var(--vscode-editorWidget-background, #252526);
+      border: 1px solid var(--vscode-widget-border, #3c3c3c);
+      border-radius: 8px;
+      padding: 16px;
+    }
+    .stat-label { font-size: 12px; opacity: 0.7; }
+    .stat-val { font-size: 20px; font-weight: 700; margin-top: 4px; color: ${engineColor}; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="header">
+    <div class="title">
+      <span>${engine === 'redis' ? '⚡' : '🍃'} ${safeName}</span>
+      <span class="badge">Score: ${score}/100 (${safeStatus})</span>
+    </div>
+    <div style="font-size:12px; opacity:0.6;">Rango: Última 1h</div>
+  </div>
+
+  <div class="chart-box">
+    <canvas id="healthChart"></canvas>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card">
+      <div class="stat-label">Motor NoSQL</div>
+      <div class="stat-val">${safeEngine}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Último Health Score</div>
+      <div class="stat-val">${score}/100</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Muestras Analizadas</div>
+      <div class="stat-val">${count} puntos</div>
+    </div>
+  </div>
+
+  <script nonce="${nonce}">
+    const ctx = document.getElementById('healthChart').getContext('2d');
+    new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: ${labelsJson},
+        datasets: [{
+          label: 'Health Score (0-100)',
+          data: ${scoresJson},
+          borderColor: '${engineColor}',
+          backgroundColor: 'rgba(16, 185, 129, 0.1)',
+          fill: true,
+          tension: 0.35,
+          pointRadius: 4,
+          pointBackgroundColor: '${engineColor}'
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            min: 0,
+            max: 100,
+            grid: { color: 'rgba(255, 255, 255, 0.08)' }
+          },
+          x: {
+            grid: { display: false }
+          }
+        },
+        plugins: {
+          legend: { display: false }
+        }
+      }
+    });
+  </script>
+</body>
+</html>`;
+}
 
 /**
  * Petición HTTP/HTTPS promisificada nativa (sin dependencias externas)
@@ -13,7 +199,7 @@ function apiRequest(urlStr, method = 'GET', data = null, token = null) {
       const client = isHttps ? https : http;
 
       const headers = {
-        'User-Agent': 'VSCode-DBHealthMonitor/1.2',
+        'User-Agent': 'VSCode-DBHealthMonitor/1.3',
         Accept: 'application/json'
       };
 
@@ -120,6 +306,11 @@ class DBHealthTreeDataProvider {
       await this.context.secrets.store('dbhealth_token', token.trim());
     } else {
       await this.context.secrets.delete('dbhealth_token');
+      const config = vscode.workspace.getConfiguration('dbhealth');
+      if (typeof config.update === 'function' && (config.get('apiToken') || '').trim()) {
+        const target = vscode.ConfigurationTarget ? vscode.ConfigurationTarget.Global : true;
+        await config.update('apiToken', '', target);
+      }
     }
     this.refresh();
   }
@@ -388,6 +579,7 @@ function activate(context) {
       title: 'Conectar Token de Acceso de DB Health Monitor',
       prompt: 'Pega tu Token JWT (puedes copiarlo desde tu perfil en https://dbhealth.alvarado1.tech)',
       placeHolder: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
+      password: true,
       ignoreFocusOut: true
     });
 
@@ -460,146 +652,7 @@ function activate(context) {
       history = [];
     }
 
-    const samples = Array.isArray(history) && history.length > 0 ? history : [
-      { score: db.score, evaluated_at: new Date().toLocaleTimeString() }
-    ];
-
-    const labelsJson = JSON.stringify(samples.map((s, i) => s.evaluated_at ? new Date(s.evaluated_at).toLocaleTimeString() : `#${i + 1}`));
-    const scoresJson = JSON.stringify(samples.map((s) => s.score ?? db.score ?? 100));
-    const engineColor = db.engine === 'redis' ? '#ef4444' : '#10b981';
-
-    panel.webview.html = `<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <title>Tendencia de Salud - ${db.name}</title>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      padding: 24px;
-      color: var(--vscode-foreground, #ccc);
-      background-color: var(--vscode-editor-background, #1e1e1e);
-      margin: 0;
-    }
-    .header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid var(--vscode-panel-border, #333);
-      padding-bottom: 16px;
-      margin-bottom: 24px;
-    }
-    .title {
-      font-size: 22px;
-      font-weight: 600;
-      color: var(--vscode-editor-foreground, #fff);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .badge {
-      font-size: 13px;
-      padding: 4px 10px;
-      border-radius: 9999px;
-      font-weight: 600;
-      background: ${db.score >= 80 ? 'rgba(16, 185, 129, 0.2)' : db.score >= 50 ? 'rgba(245, 158, 11, 0.2)' : 'rgba(239, 68, 68, 0.2)'};
-      color: ${db.score >= 80 ? '#34d399' : db.score >= 50 ? '#fbbf24' : '#f87171'};
-      border: 1px solid currentColor;
-    }
-    .chart-box {
-      background: var(--vscode-editorWidget-background, #252526);
-      border: 1px solid var(--vscode-widget-border, #3c3c3c);
-      border-radius: 12px;
-      padding: 20px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-    }
-    canvas {
-      width: 100% !important;
-      height: 280px !important;
-    }
-    .stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 16px;
-      margin-top: 24px;
-    }
-    .stat-card {
-      background: var(--vscode-editorWidget-background, #252526);
-      border: 1px solid var(--vscode-widget-border, #3c3c3c);
-      border-radius: 8px;
-      padding: 16px;
-    }
-    .stat-label { font-size: 12px; opacity: 0.7; }
-    .stat-val { font-size: 20px; font-weight: 700; margin-top: 4px; color: ${engineColor}; }
-  </style>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-</head>
-<body>
-  <div class="header">
-    <div class="title">
-      <span>${db.engine === 'redis' ? '⚡' : '🍃'} ${db.name}</span>
-      <span class="badge">Score: ${db.score}/100 (${db.status ? db.status.toUpperCase() : 'OK'})</span>
-    </div>
-    <div style="font-size:12px; opacity:0.6;">Muestreo cada 30s • Rango: Última 1h</div>
-  </div>
-
-  <div class="chart-box">
-    <canvas id="healthChart"></canvas>
-  </div>
-
-  <div class="stats">
-    <div class="stat-card">
-      <div class="stat-label">Motor NoSQL</div>
-      <div class="stat-val">${db.engine.toUpperCase()}</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Último Health Score</div>
-      <div class="stat-val">${db.score}/100</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Muestras Analizadas</div>
-      <div class="stat-val">${samples.length} puntos</div>
-    </div>
-  </div>
-
-  <script>
-    const ctx = document.getElementById('healthChart').getContext('2d');
-    new Chart(ctx, {
-      type: 'line',
-      data: {
-        labels: ${labelsJson},
-        datasets: [{
-          label: 'Health Score (0-100)',
-          data: ${scoresJson},
-          borderColor: '${engineColor}',
-          backgroundColor: 'rgba(16, 185, 129, 0.1)',
-          fill: true,
-          tension: 0.35,
-          pointRadius: 4,
-          pointBackgroundColor: '${engineColor}'
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          y: {
-            min: 0,
-            max: 100,
-            grid: { color: 'rgba(255, 255, 255, 0.08)' }
-          },
-          x: {
-            grid: { display: false }
-          }
-        },
-        plugins: {
-          legend: { display: false }
-        }
-      }
-    });
-  </script>
-</body>
-</html>`;
+    panel.webview.html = buildTrendChartHtml(db, history);
   });
 
   // Comando: QuickStatus
@@ -655,11 +708,15 @@ function activate(context) {
 
   registerCopilotAssistant(context, treeDataProvider);
 
-  // Auto-refresh en segundo plano cada 30 segundos
+  // Auto-refresh en segundo plano según configuración dbhealth.autoRefreshSeconds
+  const configuredSeconds = Number(
+    vscode.workspace.getConfiguration('dbhealth').get('autoRefreshSeconds')
+  );
+  const refreshMs = Math.max(5, Number.isFinite(configuredSeconds) && configuredSeconds > 0 ? configuredSeconds : 30) * 1000;
   const interval = setInterval(async () => {
     treeDataProvider.refresh();
     await updateStatusBar();
-  }, 30000);
+  }, refreshMs);
 
   context.subscriptions.push({ dispose: () => clearInterval(interval) });
 }
@@ -961,6 +1018,9 @@ function deactivate() {}
 module.exports = {
   activate,
   deactivate,
+  escapeHtml,
+  buildTrendChartSeries,
+  buildTrendChartHtml,
   formatStatusMarkdown,
   formatAlertsMarkdown,
   buildTelemetryContext
