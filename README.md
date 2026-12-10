@@ -57,172 +57,117 @@ La plataforma cuenta con un ecosistema completo de **4 integraciones activas en 
 
 El sistema está estructurado como un **Monolito Modular** de alto rendimiento, aplicando los principios de la Arquitectura Hexagonal (Puertos y Adaptadores) y el Patrón Repositorio.
 
+<!-- AUTO-GENERATED-DOCS:START -->
+> *Sección sincronizada automáticamente desde el código fuente (`backend/scripts/generate_technical_docs.py`) — **13 tablas 3FN** y **98 clases** verificadas.*
+
 ### 1. Diagrama de Componentes (C4 Nivel 2)
 
 ```mermaid
 graph TD
-    User["👤 Usuario / DBA"] -->|HTTPS| Nginx["🌐 Nginx Web Proxy (Puerto 8080)"]
+    User["👤 Usuario / DBA"] -->|HTTPS| Nginx["🌐 Nginx Web Proxy (:8080)"]
+    VSCode["💻 Extensión VS Code v1.3.0 + @dbhealth"] -->|Bearer JWT| Nginx
     Nginx -->|Sirve SPA estática| ReactApp["⚛️ React 19 + TypeScript SPA"]
     Nginx -->|Redirige /api/v1| FastAPI["⚡ Backend API (FastAPI / Python 3.13)"]
-    
-    FastAPI -->|Autenticación & Consultas| PostgreSQL[("🐘 PostgreSQL 18 (Plataforma 3FN)")]
-    
+
+    FastAPI -->|SQLAlchemy 2.0| PostgreSQL[("🐘 PostgreSQL (13 Tablas 3FN)")]
+
     subgraph "Worker de Monitoreo Autónomo"
-        Worker["🔄 Background Worker (Python 3.13)"]
-        Worker -->|Reserva concurrente: SKIP LOCKED| PostgreSQL
-        Worker -->|Despacha alertas| TelegramBot["📱 Telegram Bot API (Push Notifications)"]
-    end
-    
-    subgraph "Infraestructura Monitoreada (Agentless)"
-        Worker -->|db.command('serverStatus')| MongoDB[("🍃 MongoDB Clúster / Instancia")]
-        Worker -->|INFO / PING de solo lectura| Redis[("⚡ Redis Instancia / Caché")]
+        Worker["🔄 MonitoringWorker (Python 3.13)"]
+        Worker -->|FOR UPDATE SKIP LOCKED| PostgreSQL
+        Worker -->|Alertas y ChatOps| TelegramBot["📱 Telegram Bot API"]
+        Worker -->|Incidentes críticos| GitHubAPI["🐙 GitHub Issues API"]
     end
 
-    classDef primary fill:#0284c7,stroke:#0369a1,color:#fff;
-    classDef secondary fill:#0f172a,stroke:#334155,color:#fff;
-    classDef highlight fill:#059669,stroke:#047857,color:#fff;
-    class ReactApp,FastAPI primary;
-    class PostgreSQL,Worker secondary;
-    class MongoDB,Redis,TelegramBot highlight;
+    subgraph "Infraestructura Monitoreada (Agentless Read-Only)"
+        Worker -->|ping / serverStatus / currentOp| MongoDB[("🍃 MongoDB")]
+        Worker -->|PING / INFO / SLOWLOG| Redis[("⚡ Redis")]
+    end
 ```
-
----
 
 ### 2. Diagrama de Despliegue (Deployment Diagram)
 
 ```mermaid
 graph TB
-    subgraph "Cliente"
-        Browser["💻 Navegador Web / Dispositivo Móvil"]
+    Browser["💻 Navegador / VS Code / Telegram"] -->|HTTPS :443| Edge["🌐 Nginx Unprivileged (:8080)
+CSP + HSTS + SPA"]
+    subgraph "Docker Compose Stack (VPS / AWS EC2 Terraform)"
+        Edge -->|/api/v1| API["⚡ FastAPI Uvicorn (:8000)"]
+        Worker["🔄 MonitoringWorker + MultiBotTelegramManager"]
+        Migrate["🗄️ Alembic Migrate (one-shot)"]
+        PG[("🐘 PostgreSQL
+Volumen persistente")]
+        Migrate --> PG
+        API --> PG
+        Worker --> PG
     end
-
-    subgraph "Host de Despliegue (Docker Host / AWS EC2 / Railway)"
-        subgraph "Zona Pública (DMZ)"
-            Nginx["🌐 Nginx Web Proxy\n(:8080 HTTP / :443 TLS)"]
-        end
-
-        subgraph "Red Interna Aislada (Docker bridge network)"
-            ReactStatic["📦 Frontend SPA Assets\n(React 19 / HTML5 / JS)"]
-            FastAPIApp["⚡ Backend REST API\n(Python 3.13 / Uvicorn :8000)"]
-            WorkerProcess["🔄 Background Worker\n(Daemon Python 3.13)"]
-            PostgreSQLDB[("🐘 PostgreSQL 18 Service\n(:5432 - Persistencia 3FN)")]
-            StorageVolume[("💾 Docker Volume\n/var/lib/postgresql/data")]
-        end
-    end
-
-    subgraph "Servicios Externos & Nube"
-        TelegramAPI["📱 Telegram Bot API\n(HTTPS :443 Push Alerts)"]
-        RemoteMongo[("🍃 Instancia Remota MongoDB\n(:27017 Read-Only Agentless)")]
-        RemoteRedis[("⚡ Instancia Remota Redis\n(:6379 Read-Only Agentless)")]
-    end
-
-    Browser -->|HTTP/HTTPS :8080| Nginx
-    Nginx -->|Sirve estáticos /| ReactStatic
-    Nginx -->|Reverse Proxy /api/v1| FastAPIApp
-    FastAPIApp -->|TCP :5432 SQLAlchemy| PostgreSQLDB
-    WorkerProcess -->|TCP :5432 SKIP LOCKED| PostgreSQLDB
-    PostgreSQLDB --- StorageVolume
-    WorkerProcess -->|HTTPS :443| TelegramAPI
-    WorkerProcess -->|TCP :27017 serverStatus| RemoteMongo
-    WorkerProcess -->|TCP :6379 INFO / PING| RemoteRedis
+    Worker -->|TCP :27017| RemoteMongo[("🍃 MongoDB Remoto")]
+    Worker -->|TCP :6379| RemoteRedis[("⚡ Redis Remoto")]
+    Worker -->|HTTPS :443| ExtAPIs["📱 Telegram / 🐙 GitHub / 🔐 Google OAuth"]
 ```
 
----
-
-### 3. Diagrama de Clases (Class Diagram)
+### 3. Diagrama de Clases (Core de Dominio, Conectores y Servicios)
 
 ```mermaid
 classDiagram
-    class User {
-        +UUID id
-        +string email
-        +string password_hash
-        +boolean is_active
-        +datetime created_at
-        +datetime updated_at
+    class DatabaseConnector {
+        <<abstract>>
+        +test_connection(connection_uri: str) None
+        +collect_metrics(connection_uri: str) dict
+        +inspect_incident(connection_uri: str) ForensicIncident
     }
-
-    class MonitoredDatabase {
-        +UUID id
-        +UUID owner_id
-        +string engine_id
-        +string name
-        +string connection_string_encrypted
-        +boolean is_active
+    class MongoDBConnector {
+        +engine: DatabaseEngine
+        +test_connection(connection_uri: str) None
+        +collect_metrics(connection_uri: str) dict
+        +inspect_incident(connection_uri: str) ForensicIncident
     }
-
-    class HealthAssessment {
-        +UUID id
-        +UUID metric_sample_id
-        +int score
-        +string status
-        +string summary
+    class RedisConnector {
+        +engine: DatabaseEngine
+        +test_connection(connection_uri: str) None
+        +collect_metrics(connection_uri: str) dict
+        +inspect_incident(connection_uri: str) ForensicIncident
     }
-
-    class ThresholdRule {
-        +UUID id
-        +UUID profile_id
-        +UUID metric_definition_id
-        +string operator
-        +float warning_threshold
-        +float critical_threshold
+    class MonitoringService {
+        +collect_once(monitored_database: MonitoredDatabase) MonitoringRunResult
     }
-
     class AuthenticationService {
-        -_session: Session
-        -_users: UserRepository
         +register(command: RegisterUserCommand) User
         +authenticate(email: str, password: str) User
+        +authenticate_or_register_google(email: str) User
     }
-
-    class HealthScoreEngine {
-        +evaluate(metrics: dict, rules: list) HealthAssessmentResult
-        -calculate_penalties(metrics: dict, rules: list) int
+    class AuditLogService {
+        +list_global(...) dict
+        +usage_summary(...) dict
     }
-
-    class BaseConnector {
-        <<interface>>
-        +collect_metrics()* dict
-        +ping()* bool
+    class TelegramNotificationService {
+        +resolve_bot_token(database: MonitoredDatabase) str
+        +send_message(...) TelegramDeliveryResult
+        +notify_alert_event(...) TelegramDeliveryResult
     }
-
-    class MongoDBConnector {
-        -_connection_string: str
-        +collect_metrics() dict
-        +ping() bool
+    class GitHubIssueService {
+        +create_critical_alert_issue(...) GitHubIssueResult
     }
-
-    class RedisConnector {
-        -_connection_string: str
-        +collect_metrics() dict
-        +ping() bool
-    }
-
-    BaseConnector <|.. MongoDBConnector : implements
-    BaseConnector <|.. RedisConnector : implements
-    User "1" --> "*" MonitoredDatabase : owns
-    MonitoredDatabase "1" --> "*" HealthAssessment : generates
-    ThresholdRule "*" --> "1" MonitoredDatabase : applies_to
-    AuthenticationService ..> User : manages
-    HealthScoreEngine ..> HealthAssessment : produces
+    DatabaseConnector <|.. MongoDBConnector
+    DatabaseConnector <|.. RedisConnector
+    MonitoringService --> DatabaseConnector : usa vía ConnectorRegistry
+    MonitoringService --> TelegramNotificationService : notifica
+    MonitoringService --> GitHubIssueService : crea incidentes
 ```
 
----
-
-### 4. Diagrama de Entidad-Relación (ERD 3FN)
-
-PostgreSQL 18 almacena la configuración de la plataforma, usuarios, catálogos, historial de métricas y alertas. Cumple estrictamente la **Tercera Forma Normal (3FN)**:
+### 4. Diagrama Entidad-Relación (DER — 13 Tablas 3FN)
 
 ```mermaid
 erDiagram
     users ||--o{ monitored_databases : "posee (1:N)"
+    users ||--o{ audit_logs : "registra (1:N)"
+    users ||--o{ threshold_profiles : "define (1:N)"
     database_engines ||--o{ monitored_databases : "tipifica (1:N)"
+    database_engines ||--o{ metric_definitions : "cataloga (1:N)"
     monitored_databases ||--|| monitoring_schedules : "programa (1:1)"
-    monitored_databases ||--o{ database_threshold_profiles : "asigna (1:1)"
+    monitored_databases ||--|| database_threshold_profiles : "asigna (1:1)"
     threshold_profiles ||--o{ database_threshold_profiles : "asocia (1:N)"
     threshold_profiles ||--o{ threshold_rules : "contiene (1:N)"
     metric_definitions ||--o{ threshold_rules : "define regla (1:N)"
-    database_engines ||--o{ metric_definitions : "cataloga (1:N)"
     monitored_databases ||--o{ metric_samples : "recolecta (1:N)"
     metric_samples ||--o{ metric_values : "contiene valores (1:N)"
     metric_definitions ||--o{ metric_values : "califica metrica (1:N)"
@@ -232,14 +177,28 @@ erDiagram
     threshold_rules ||--o{ alerts : "dispara (1:N)"
 ```
 
----
+### 5. Resumen del Diccionario de Datos (13 Tablas en PostgreSQL 3FN)
 
-### 5. Diccionario de Datos Completo de PostgreSQL
+| Tabla SQL | Modelo ORM | Estructura |
+| :--- | :--- | :---: |
+| `users` | `User` | 8 atributos |
+| `audit_logs` | `AuditLog` | 13 atributos |
+| `database_engines` | `DatabaseEngine` | 6 atributos |
+| `monitored_databases` | `MonitoredDatabase` | 21 atributos |
+| `monitoring_schedules` | `MonitoringSchedule` | 10 atributos |
+| `metric_definitions` | `MetricDefinition` | 11 atributos |
+| `threshold_profiles` | `ThresholdProfile` | 9 atributos |
+| `threshold_rules` | `ThresholdRule` | 8 atributos |
+| `database_threshold_profiles` | `DatabaseThresholdProfile` | 4 atributos |
+| `metric_samples` | `MetricSample` | 9 atributos |
+| `metric_values` | `MetricValue` | 6 atributos |
+| `health_assessments` | `HealthAssessment` | 6 atributos |
+| `alerts` | `Alert` | 12 atributos |
 
-Para la especificación exhaustiva columna por columna, tipos de datos SQL, restricciones de integridad e índices:  
-📖 **[Diccionario de Datos Completo (13 Tablas 3FN)](docs/data-dictionary.md)**  
+📖 **[Diccionario de Datos Completo (columna por columna)](docs/data-dictionary.md)**  
 📖 **[Estándar de Programación](docs/coding-standards.md)**  
-📖 **[Especificación Técnica de Clases, Métodos y Propiedades](docs/technical-specification.md)**
+📖 **[Especificación Técnica Auto-Generada de Clases, Métodos y Propiedades](docs/technical-specification.md)**
+<!-- AUTO-GENERATED-DOCS:END -->
 
 ---
 
@@ -251,7 +210,7 @@ Para la especificación exhaustiva columna por columna, tipos de datos SQL, rest
 | [`frontend/`](frontend/) | Interfaz gráfica SPA en React 19, TypeScript 5.9, Vitest y gráficos SVG. | ✅ Verificado (33 tests) |
 | [`terraform/`](terraform/) | Infraestructura como Código (IaC) en AWS y [Estimación de Costos](terraform/COSTOS_ESTIMACION.md). | ✅ Aprovisionable |
 | [`liquibase/`](liquibase/) | Control de versiones de la BD con 8 changelogs XML y [Reporte Técnico](liquibase/report/REPORTE_MIGRACIONES_LIQUIBASE.md). | ✅ Versionado |
-| [`backups/`](backups/) | Scripts automatizados de backup (`pg_dump`), verificación SHA-256 y [Plan DRP](backups/report/REPORTE_BACKUPS_Y_RECUPERACION.md). | ✅ Probado (<5s RTO) |
+| [`backups/`](backups/) | Scripts automatizados de backup (`pg_dump`), verificación SHA-256 y [Plan DRP](backups/report/REPORTE_BACKUPS_Y_RECUPERACION.md). | Ensayo de restauración en CI |
 | [`.github/workflows/`](.github/workflows/) | Pipelines de CI (pruebas/linters), CD (`deploy.yml`), Terraform, Liquibase, Backups y GitHub Pages. | ✅ Automatizado |
 | [`docs/`](docs/) | Documentación técnica, modelo de datos, diccionario (13 tablas), estándar y auditorías en GitHub Pages. | ✅ Publicado |
 | [`vscode-extension/`](vscode-extension/) | Extensión oficial de VS Code `v1.3.0` (`@dbhealth` Copilot + Webview) y [Agent Skill](.vscode/skills/dbhealth.md). | ✅ Verificado (5 tests) |
@@ -383,3 +342,296 @@ En la raíz del repositorio se encuentran los informes oficiales de ingeniería 
 
 * **Video de explicación / venta de la aplicación (máx. 10 min):** *(Agregar enlace al publicar)*
 * **50 videos de clientes utilizando y explicando la aplicación:** *(Agregar enlace a la carpeta/playlist pública)*
+
+## Publicación y operación
+
+El workflow de backup migra una base temporal, crea un dump, comprueba su SHA-256 y restaura en otra base. El informe de cada ensayo queda en Actions. Los respaldos de datos operativos se gestionan con los scripts de [backup y restauración](backups/README.md).
+
+Una etiqueta de versión existente en la historia de `main` puede publicarse desde Release. El despliegue comprueba el resultado de CI del mismo commit en main, verifica la identidad SSH del VPS y espera a que Compose y la API estén saludables. El repositorio encargado del VPS usa `ENABLE_RELEASE_DEPLOY=true`. En el entorno `production`, configura `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` y `VPS_KNOWN_HOSTS` con la clave pública del servidor verificada por un canal de confianza. Para un puerto SSH personalizado usa el formato `[host]:puerto` en known_hosts. `VPS_PORT`, `VPS_APP_DIR` y `PUBLIC_HEALTH_URL` permiten personalizar la conexión. Con tres repositorios que comparten VPS, activa el despliegue automático en uno solo.
+
+La publicación de Pages usa la rama `gh-pages` desde la raíz. El workflow genera el inventario del README, el diccionario y los diagramas desde el modelo SQLAlchemy y Compose. En un PR genera un artefacto de revisión. Al integrar en `main`, publica el portal y actualiza las secciones generadas si cambiaron. El token de Actions necesita permiso de escritura sobre las ramas correspondientes.
+
+<!-- inventory:start -->
+## Inventario reproducible
+
+13 tablas de la plataforma y 5 servicios en Compose (api, frontend, migrate, postgres, worker).
+
+- [Diccionario de columnas](docs/generated/dictionary.md)
+- [Diagramas de servicios y relaciones](docs/generated/diagrams.md)
+- [Presentación de la exposición en PDF](presentacion/DB-Health-Monitor-Presentacion.pdf)
+- [Presentación de integraciones en PowerPoint](Presentacion_DB_Health_Monitor_Integraciones.pptx)
+
+<details><summary>Ver los cuatro diagramas generados</summary>
+
+## Despliegue y dependencias de Docker Compose
+
+```mermaid
+flowchart LR
+  client["Navegador"] --> frontend
+  subgraph host["Servidor con Docker Compose"]
+    postgres["postgres"]
+    migrate["migrate"]
+    api["api"]
+    worker["worker"]
+    frontend["frontend"]
+  end
+  migrate --> postgres
+  api --> migrate
+  worker --> migrate
+  frontend --> api
+```
+
+## Relaciones del modelo persistente
+
+```mermaid
+erDiagram
+  alerts {
+    UUID id
+    UUID monitored_database_id
+    UUID sample_id
+    UUID threshold_rule_id
+    VARCHAR deduplication_key
+    VARCHAR severity
+    VARCHAR status
+    TEXT message
+    TIMESTAMP resolved_at
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  monitored_databases ||--o{ alerts : "monitored_database_id"
+  metric_samples |o--o{ alerts : "sample_id"
+  threshold_rules |o--o{ alerts : "threshold_rule_id"
+  audit_logs {
+    UUID id
+    UUID actor_user_id
+    VARCHAR action
+    VARCHAR resource_type
+    VARCHAR resource_id
+    JSON details
+    TIMESTAMP created_at
+    VARCHAR client_ip
+    VARCHAR channel
+    VARCHAR browser
+    VARCHAR device
+    VARCHAR result
+  }
+  users |o--o{ audit_logs : "actor_user_id"
+  database_engines {
+    VARCHAR id
+    VARCHAR display_name
+    BOOLEAN is_enabled
+  }
+  database_threshold_profiles {
+    UUID monitored_database_id
+    UUID threshold_profile_id
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  monitored_databases ||--o| database_threshold_profiles : "monitored_database_id"
+  threshold_profiles ||--o{ database_threshold_profiles : "threshold_profile_id"
+  health_assessments {
+    UUID id
+    UUID sample_id
+    INTEGER score
+    VARCHAR status
+    TIMESTAMP evaluated_at
+  }
+  metric_samples ||--o| health_assessments : "sample_id"
+  metric_definitions {
+    UUID id
+    VARCHAR engine_id
+    VARCHAR code
+    VARCHAR display_name
+    VARCHAR unit
+    VARCHAR alert_direction
+    TEXT description
+    BOOLEAN is_enabled
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  database_engines ||--o{ metric_definitions : "engine_id"
+  metric_samples {
+    UUID id
+    UUID monitored_database_id
+    TIMESTAMP collected_at
+    BOOLEAN collection_succeeded
+    TEXT error_message
+  }
+  monitored_databases ||--o{ metric_samples : "monitored_database_id"
+  metric_values {
+    UUID id
+    UUID sample_id
+    UUID metric_definition_id
+    NUMERIC numeric_value
+  }
+  metric_definitions ||--o{ metric_values : "metric_definition_id"
+  metric_samples ||--o{ metric_values : "sample_id"
+  monitored_databases {
+    UUID id
+    UUID owner_id
+    VARCHAR engine_id
+    VARCHAR name
+    TEXT connection_uri_encrypted
+    BOOLEAN is_enabled
+    BOOLEAN telegram_notifications_enabled
+    VARCHAR telegram_chat_id
+    TEXT telegram_bot_token_encrypted
+    BOOLEAN notify_on_warning
+    BOOLEAN notify_on_critical
+    BOOLEAN notify_on_recovery
+    BOOLEAN github_issues_enabled
+    VARCHAR github_repository
+    TEXT github_token_encrypted
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  database_engines ||--o{ monitored_databases : "engine_id"
+  users ||--o{ monitored_databases : "owner_id"
+  monitoring_schedules {
+    UUID id
+    UUID monitored_database_id
+    INTEGER interval_seconds
+    BOOLEAN is_enabled
+    TIMESTAMP next_run_at
+    TIMESTAMP last_run_at
+    VARCHAR lease_owner
+    TIMESTAMP lease_expires_at
+    TEXT last_error
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  monitored_databases ||--o| monitoring_schedules : "monitored_database_id"
+  threshold_profiles {
+    UUID id
+    UUID owner_id
+    VARCHAR engine_id
+    VARCHAR name
+    BOOLEAN is_default
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  database_engines ||--o{ threshold_profiles : "engine_id"
+  users ||--o{ threshold_profiles : "owner_id"
+  threshold_rules {
+    UUID id
+    UUID profile_id
+    UUID metric_definition_id
+    NUMERIC warning_value
+    NUMERIC critical_value
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+  metric_definitions ||--o{ threshold_rules : "metric_definition_id"
+  threshold_profiles ||--o{ threshold_rules : "profile_id"
+  users {
+    UUID id
+    VARCHAR email
+    VARCHAR password_hash
+    BOOLEAN is_active
+    BOOLEAN is_admin
+    TIMESTAMP created_at
+    TIMESTAMP updated_at
+  }
+```
+
+## Clases de servicios y sus dependencias
+
+```mermaid
+classDiagram
+  class AlertSignal
+  class AlertLifecycleRepository
+  AlertLifecycleRepository : +open_or_update()
+  AlertLifecycleRepository : +resolve_absent()
+  class AlertLifecycleService
+  AlertLifecycleService : +synchronize()
+  class AlertManagementService
+  AlertManagementService ..> AlertRepository
+  AlertManagementService : +list_for_owner()
+  AlertManagementService : +acknowledge()
+  class AuditLogService
+  AuditLogService : +accounts()
+  AuditLogService : +usage_summary()
+  AuditLogService : +list_global()
+  class AuthenticationService
+  AuthenticationService ..> UserRepository
+  AuthenticationService : +register()
+  AuthenticationService : +authenticate()
+  AuthenticationService : +authenticate_or_register_google()
+  class DatabaseRegistryService
+  DatabaseRegistryService ..> MonitoredDatabaseRepository
+  DatabaseRegistryService : +register()
+  DatabaseRegistryService : +update()
+  DatabaseRegistryService : +delete()
+  class GitHubIssueResult
+  class GitHubIssueService
+  GitHubIssueService : +repository()
+  GitHubIssueService : +create_critical_alert_issue()
+  class HealthRule
+  class MonitoringHistoryEntry
+  class MonitoringHistoryService
+  MonitoringHistoryService ..> MonitoredDatabaseRepository
+  MonitoringHistoryService ..> MonitoringHistoryRepository
+  MonitoringHistoryService ..> ThresholdProfileRepository
+  MonitoringHistoryService : +list_for_owner()
+  class LegacyActivityService
+  LegacyActivityService : +audit_start()
+  LegacyActivityService : +events()
+  LegacyActivityService : +accounts()
+  class MetricDiagnostic
+  class MonitoringRunResult
+  class MonitoringService
+  MonitoringService ..> MetricCatalogRepository
+  MonitoringService ..> ThresholdProfileRepository
+  MonitoringService ..> AlertRepository
+  MonitoringService ..> AlertLifecycleService
+  MonitoringService ..> TelegramNotificationService
+  MonitoringService : +collect_once()
+  class TelegramDeliveryResult
+  class TelegramNotificationService
+  TelegramNotificationService ..> CredentialsCipher
+  TelegramNotificationService : +resolve_bot_token()
+  TelegramNotificationService : +send_message()
+  TelegramNotificationService : +send_test_notification()
+  TelegramNotificationService : +notify_alert_event()
+  class ReportExportService
+  ReportExportService : +export_csv()
+  ReportExportService : +export_json()
+  class TelegramBotListener
+  TelegramBotListener : +start_background()
+  TelegramBotListener : +stop()
+  TelegramBotListener : +poll_updates()
+  class MultiBotTelegramManager
+  MultiBotTelegramManager : +sync_once()
+  MultiBotTelegramManager : +start_background()
+  MultiBotTelegramManager : +stop()
+  class ThresholdManagementService
+  ThresholdManagementService ..> MonitoredDatabaseRepository
+  ThresholdManagementService ..> ThresholdProfileRepository
+  ThresholdManagementService : +get_for_owner()
+  ThresholdManagementService : +update_rule()
+```
+
+## Componentes del backend
+
+```mermaid
+flowchart LR
+  api --> core
+  api --> domain
+  api --> infrastructure
+  api --> services
+  core --> domain
+  infrastructure --> core
+  infrastructure --> domain
+  main --> api
+  main --> core
+  main --> domain
+  services --> core
+  services --> domain
+  services --> infrastructure
+  workers --> core
+  workers --> infrastructure
+  workers --> services
+```
+
+</details>
+<!-- inventory:end -->

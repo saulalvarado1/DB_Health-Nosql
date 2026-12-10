@@ -1,0 +1,56 @@
+name: Auto-Generate Project Documentation (README & Technical Spec)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/app/**"
+      - "backend/scripts/generate_technical_docs.py"
+      - ".github/workflows/docs-automation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: docs-automation
+  cancel-in-progress: true
+
+jobs:
+  generate-docs:
+    name: Sync README Diagrams, Data Dictionary & Class Reference
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Generate README architecture diagrams & technical specification
+        run: python backend/scripts/generate_technical_docs.py
+
+      - name: Commit updated documentation if changed
+        run: |
+          if ! git diff --quiet README.md docs/technical-specification.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md docs/technical-specification.md
+            git commit -m "docs: auto-sync README diagrams and technical specification [skip ci]"
+            git push
+            echo "STATUS=updated" >> "$GITHUB_ENV"
+          else
+            echo "STATUS=up-to-date" >> "$GITHUB_ENV"
+          fi
+
+      - name: Publish documentation automation summary
+        run: |
+          echo "## 📚 Automatización de Documentación (README.md & GitHub Pages)" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Generador:** \`backend/scripts/generate_technical_docs.py\` (análisis AST de \`backend/app/\`)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Artefactos verificados:** \`README.md\` (Componentes, Despliegue, Clases, DER y Diccionario) + \`docs/technical-specification.md\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Estado:** \`${STATUS}\`" >> "$GITHUB_STEP_SUMMARY"

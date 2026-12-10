@@ -1,12 +1,19 @@
 name: CD - Deploy Application & Database to Production VPS
 
 on:
+  workflow_call:
+    inputs:
+      sha:
+        description: "Commit SHA verified by release.yml"
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       ref:
-        description: "Git ref (branch or tag) to deploy"
+        description: "Git ref (branch, tag, or SHA) to deploy"
         required: false
         default: "main"
+        type: string
 
 permissions:
   contents: read
@@ -39,7 +46,7 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_APP_DIR: ${{ secrets.VPS_APP_DIR || '/opt/db-health-monitor' }}
-          DEPLOY_REF: ${{ inputs.ref || 'main' }}
+          DEPLOY_TARGET: ${{ inputs.sha || inputs.ref || 'main' }}
           PUBLIC_HEALTH_URL: ${{ vars.PUBLIC_HEALTH_URL || 'https://dbhealth.alvarado1.tech/api/v1/health/ready' }}
         run: |
           mkdir -p ~/.ssh
@@ -51,9 +58,8 @@ jobs:
           ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" "${VPS_USER}@${VPS_HOST}" bash -s <<EOF
             set -euo pipefail
             cd "${VPS_APP_DIR}"
-            git fetch origin
-            git checkout "${DEPLOY_REF}"
-            git pull --ff-only origin "${DEPLOY_REF}"
+            git fetch --tags origin
+            git checkout --detach "${DEPLOY_TARGET}" || git checkout "${DEPLOY_TARGET}"
             docker compose --env-file .env.deploy up --build -d
             docker compose --env-file .env.deploy ps
           EOF
@@ -62,7 +68,7 @@ jobs:
           for attempt in 1 2 3 4 5 6; do
             if curl -fsS --max-time 10 "${PUBLIC_HEALTH_URL}"; then
               echo ""
-              echo "✅ Despliegue verificado correctamente."
+              echo "✅ Despliegue verificado correctamente para ${DEPLOY_TARGET}."
               exit 0
             fi
             sleep 5
