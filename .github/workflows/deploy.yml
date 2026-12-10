@@ -1,0 +1,72 @@
+name: CD - Deploy Application & Database to Production VPS
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref (branch or tag) to deploy"
+        required: false
+        default: "main"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-vps:
+    name: Deploy Docker Stack & Run Alembic Migrations
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate deployment secrets are configured
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "ERROR: Configura los secrets VPS_HOST, VPS_USER y VPS_SSH_KEY en GitHub Actions."
+            exit 1
+          fi
+
+      - name: Deploy over SSH with Docker Compose and health check
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR || '/opt/db-health-monitor' }}
+          DEPLOY_REF: ${{ inputs.ref || 'main' }}
+          PUBLIC_HEALTH_URL: ${{ vars.PUBLIC_HEALTH_URL || 'https://dbhealth.alvarado1.tech/api/v1/health/ready' }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+          ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" "${VPS_USER}@${VPS_HOST}" bash -s <<EOF
+            set -euo pipefail
+            cd "${VPS_APP_DIR}"
+            git fetch origin
+            git checkout "${DEPLOY_REF}"
+            git pull --ff-only origin "${DEPLOY_REF}"
+            docker compose --env-file .env.deploy up --build -d
+            docker compose --env-file .env.deploy ps
+          EOF
+
+          echo "Verificando salud pública en ${PUBLIC_HEALTH_URL}..."
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 10 "${PUBLIC_HEALTH_URL}"; then
+              echo ""
+              echo "✅ Despliegue verificado correctamente."
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "ERROR: La verificación de salud en ${PUBLIC_HEALTH_URL} falló tras el despliegue."
+          exit 1

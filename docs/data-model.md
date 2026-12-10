@@ -6,8 +6,8 @@ umbrales se reutilizan mediante perfiles y cada valor recolectado es atómico.
 
 ```text
 users 1 ── N monitored_databases N ── 1 database_engines
-                    │ 1
-                    ├── 1 monitoring_schedules
+  │ 1               │ 1
+  ├── N audit_logs  ├── 1 monitoring_schedules
                     ├── 1 database_threshold_profiles N ── 1 threshold_profiles
                     │                                      │ 1
                     │                                      └── N threshold_rules N ── 1 metric_definitions
@@ -21,7 +21,7 @@ monitored_databases 1 ── N alerts
 
 | Grupo | Tablas | Propósito |
 |---|---|---|
-| Identidad | `users` | Cuentas de acceso a la plataforma. |
+| Identidad y Auditoría | `users`, `audit_logs` | Cuentas de acceso (Argon2id + `is_admin`) y bitácora global de accesos, origen y operaciones. |
 | Catálogos | `database_engines`, `metric_definitions` | Describe motores y métricas válidas, sin duplicarlas por instancia. |
 | Configuración | `monitored_databases`, `monitoring_schedules` | Define qué se monitoriza y con qué frecuencia. La URI se almacena cifrada; la programación mantiene el próximo ciclo y una reserva temporal del worker. |
 | Reglas | `threshold_profiles`, `threshold_rules`, `database_threshold_profiles` | Permite reutilizar umbrales entre instancias del mismo usuario y motor. |

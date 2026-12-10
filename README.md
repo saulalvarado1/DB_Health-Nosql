@@ -16,7 +16,10 @@
 * **Facultad:** Facultad de Ingeniería (FAING)
 * **Escuela:** Escuela Profesional de Ingeniería de Sistemas (EPIS)
 * **Asignatura:** SI-783 Base de Datos II (2026-II)
+* **Docente:** Mag. Ing. Patrick Josué Cuadros Quiroga
 * **Equipo de Desarrollo:** **Grupo 3**
+  * **Esteban Ramos, Ana Cecilia** (`2023078688`)
+  * **Alvarado Urbano, Saúl José** (`2023078332`)
 * **Repositorio Oficial:** [`UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-3`](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-3)
 * **Despliegue en Producción (VPS Dedicado en la Nube):** [https://dbhealth.alvarado1.tech](https://dbhealth.alvarado1.tech)
 * **Extensión Oficial de Visual Studio Code:** [DB Health Monitor en Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Grupo3UPTFAING.db-health-monitor-nosql)
@@ -233,7 +236,8 @@ erDiagram
 ### 5. Diccionario de Datos Completo de PostgreSQL
 
 Para la especificación exhaustiva columna por columna, tipos de datos SQL, restricciones de integridad e índices:  
-📖 **[Diccionario de Datos Completo (12 Tablas 3FN)](docs/data-dictionary.md)**  
+📖 **[Diccionario de Datos Completo (13 Tablas 3FN)](docs/data-dictionary.md)**  
+📖 **[Estándar de Programación](docs/coding-standards.md)**  
 📖 **[Especificación Técnica de Clases, Métodos y Propiedades](docs/technical-specification.md)**
 
 ---
@@ -242,14 +246,14 @@ Para la especificación exhaustiva columna por columna, tipos de datos SQL, rest
 
 | Módulo / Directorio | Descripción y Propósito | Estado / Rúbrica |
 | :--- | :--- | :---: |
-| [`backend/`](backend/) | API REST en FastAPI, worker de fondo y modelos de dominio. | ✅ Verificado (55+ tests) |
-| [`frontend/`](frontend/) | Interfaz gráfica SPA en React 19, TypeScript, Vitest y gráficos SVG. | ✅ Verificado |
+| [`backend/`](backend/) | API REST en FastAPI, worker de fondo, auditoría administrativa y modelos de dominio. | ✅ Verificado (114 tests) |
+| [`frontend/`](frontend/) | Interfaz gráfica SPA en React 19, TypeScript 5.9, Vitest y gráficos SVG. | ✅ Verificado (32 tests) |
 | [`terraform/`](terraform/) | Infraestructura como Código (IaC) en AWS y [Estimación de Costos](terraform/COSTOS_ESTIMACION.md). | ✅ Aprovisionable |
-| [`liquibase/`](liquibase/) | Control de versiones de la BD con changelogs XML y [Reporte Técnico](liquibase/report/REPORTE_MIGRACIONES_LIQUIBASE.md). | ✅ Versionado |
+| [`liquibase/`](liquibase/) | Control de versiones de la BD con 8 changelogs XML y [Reporte Técnico](liquibase/report/REPORTE_MIGRACIONES_LIQUIBASE.md). | ✅ Versionado |
 | [`backups/`](backups/) | Scripts automatizados de backup (`pg_dump`), verificación SHA-256 y [Plan DRP](backups/report/REPORTE_BACKUPS_Y_RECUPERACION.md). | ✅ Probado (<5s RTO) |
-| [`.github/workflows/`](.github/workflows/) | Pipelines de CI (pruebas/linters), CD de Release y despliegue a GitHub Pages. | ✅ Automatizado |
-| [`docs/`](docs/) | Documentación técnica, modelo de datos, catálogo y auditorías para GitHub Pages. | ✅ Publicable |
-| [`vscode-extension/`](vscode-extension/) | Extensión oficial de Visual Studio Code y [Agent Skill](.vscode/skills/dbhealth.md). | ✅ Cumple Reto |
+| [`.github/workflows/`](.github/workflows/) | Pipelines de CI (pruebas/linters), CD (`deploy.yml`), Terraform, Liquibase, Backups y GitHub Pages. | ✅ Automatizado |
+| [`docs/`](docs/) | Documentación técnica, modelo de datos, diccionario (13 tablas), estándar y auditorías en GitHub Pages. | ✅ Publicado |
+| [`vscode-extension/`](vscode-extension/) | Extensión oficial de VS Code `v1.3.0` (`@dbhealth` Copilot + Webview) y [Agent Skill](.vscode/skills/dbhealth.md). | ✅ Verificado (5 tests) |
 
 ---
 
@@ -361,12 +365,20 @@ El proyecto cuenta con suites de pruebas unitarias, de integración y extremo a 
 
 ## 📄 Informes y Documentos Oficiales del Proyecto
 
-En la raíz del repositorio se encuentran los informes formales de ingeniería de software en formatos `.docx` y `.pdf`:
+En la raíz del repositorio se encuentran los informes oficiales de ingeniería de software de **DB Health Monitor**:
 
-* 📑 **FD01:** Informe de Factibilidad y Viabilidad del Proyecto.
-* 📑 **FD02:** Documento de Visión y Alcance.
-* 📑 **FD03:** Especificación de Requerimientos de Software (SRS).
-* 📑 **FD04:** Informe de Arquitectura de Software (SAD).
-* 📑 **FD05:** Informe Final del Proyecto.
-* 📑 **FD06:** Propuesta de Proyecto.
-* 🎤 **[GUIA_EXPOSICION_PROYECTO.txt](GUIA_EXPOSICION_PROYECTO.txt):** Guion de exposición de 7 minutos, pitch de alto impacto y respuestas a las 6 preguntas más difíciles del jurado.
+* 📑 **[FD01-Informe-Factibilidad.md](FD01-Informe-Factibilidad.md):** Informe de Factibilidad, Problema Detallado con Fuentes y Objetivos Medibles.
+* 📑 **[FD02-Informe-Vision.md](FD02-Informe-Vision.md):** Documento de Visión y Alcance V1.0.
+* 📑 **[FD03-Informe-SRS.md](FD03-Informe-SRS.md):** Especificación de Requerimientos de Software (SRS).
+* 📑 **[FD04-Informe-SAD.md](FD04-Informe-SAD.md):** Informe de Arquitectura de Software (SAD).
+* 📑 **[FD05-Informe-Final.md](FD05-Informe-Final.md):** Informe Final del Proyecto.
+* 📖 **[docs/data-dictionary.md](docs/data-dictionary.md):** Diccionario de Datos Completo (13 tablas 3FN).
+* 📖 **[docs/coding-standards.md](docs/coding-standards.md):** Estándar de Programación.
+* 🎤 **[GUIA_EXPOSICION_PROYECTO.txt](GUIA_EXPOSICION_PROYECTO.txt):** Guion de exposición y preguntas técnicas.
+
+---
+
+## 🎥 Evidencias en Video (Semanas 2, 3 y 4)
+
+* **Video de explicación / venta de la aplicación (máx. 10 min):** *(Agregar enlace al publicar)*
+* **50 videos de clientes utilizando y explicando la aplicación:** *(Agregar enlace a la carpeta/playlist pública)*

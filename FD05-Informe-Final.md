@@ -4,16 +4,18 @@
 
 **UNIVERSIDAD PRIVADA DE TACNA**  
 **FACULTAD DE INGENIERÍA**  
-**Escuela Profesional de Ingeniería de Sistemas**  
+**Escuela Profesional de Ingeniería de Sistemas**
 
 # **INFORME FINAL DEL PROYECTO (FD05)**
-## **DB Health Monitor: Plataforma Multi-Inquilino de Observabilidad y Diagnóstico de Salud para Bases de Datos NoSQL (MongoDB y Redis)**
+## **DB Health Monitor: Plataforma Multi-Inquilino de Observabilidad Proactiva y Diagnóstico de Salud para Bases de Datos NoSQL (MongoDB y Redis)**
 
 **Curso:** SI-783 Base de Datos II (2026-II)  
-**Docente:** Mag. Ing. Patrick Cuadros Quiroga  
+**Docente:** Mag. Ing. Patrick Josué Cuadros Quiroga  
 **Grupo:** Grupo 3  
+
 **Integrantes:**  
-- Alvarado Mamani, Saúl (2021070014)  
+- **ESTEBAN RAMOS, ANA CECILIA** (`2023078688`)  
+- **ALVARADO URBANO, SAÚL JOSÉ** (`2023078332`)  
 
 **Tacna – Perú**  
 **2026**
@@ -26,170 +28,143 @@
 
 | Versión | Hecha por | Revisada por | Aprobada por | Fecha | Motivo |
 | :---: | :--- | :--- | :--- | :---: | :--- |
-| 1.0 | Grupo 3 | Docente | Docente | 18/11/2026 | Versión Final Completa para Evaluación |
+| 1.0 | Grupo 3 (SAJAU) | Docente | Docente | 18/11/2026 | Primera versión consolidada |
+| 2.0 | Grupo 3 (SAJAU / ACER) | Grupo 3 | Docente | 10/12/2026 | Actualización final con 13 tablas 3FN, auditoría administrativa, endurecimiento de seguridad, VS Code v1.3.0 y 151 pruebas en verde |
 
 ---
 
 # Índice General
 
 1. [Resumen Ejecutivo](#1-resumen-ejecutivo)
-2. [Objetivos del Proyecto](#2-objetivos-del-proyecto)
+2. [Objetivos Medibles del Proyecto y Cumplimiento](#2-objetivos-medibles-del-proyecto-y-cumplimiento)
 3. [Arquitectura del Sistema y Tecnologías](#3-arquitectura-del-sistema-y-tecnologías)
-4. [Modelo de Datos y Persistencia Relacional](#4-modelo-de-datos-y-persistencia-relacional)
-5. [Cumplimiento de Requisitos No Funcionales](#5-cumplimiento-de-requisitos-no-funcionales)
-   - 5.1 Sesiones y Seguridad
-   - 5.2 Historiales y Auditoría
-   - 5.3 Gestión de Caché
-   - 5.4 Logging Estructurado
-   - 5.5 Telemetría y Workers Concurrentes
-6. [Reto de Integraciones Externas](#6-reto-de-integraciones-externas)
-   - 6.1 Alertamiento Móvil Bidireccional (Telegram Bot API)
-   - 6.2 Gestión Automatizada de Incidentes (GitHub Issues API)
-   - 6.3 Integración con IDE (Extensión nativa de VS Code y Agent Skill)
-7. [Infraestructura y Despliegue Automatizado](#7-infraestructura-y-despliegue-automatizado)
-8. [Verificación de Calidad y Pruebas](#8-verificación-de-calidad-y-pruebas)
-9. [Conclusiones y Recomendaciones](#9-conclusiones-y-recomendaciones)
+4. [Modelo de Datos y Persistencia Relacional (13 Tablas 3FN)](#4-modelo-de-datos-y-persistencia-relacional-13-tablas-3fn)
+5. [Seguridad Zero-Trust y Requisitos No Funcionales](#5-seguridad-zero-trust-y-requisitos-no-funcionales)
+6. [Reto de Integraciones Externas y Visual Studio Code](#6-reto-de-integraciones-externas-y-visual-studio-code)
+7. [Infraestructura, Automatizaciones CI/CD y Despliegue en Producción](#7-infraestructura-automatizaciones-cicd-y-despliegue-en-producción)
+8. [Verificación de Calidad y Pruebas Automatizadas](#8-verificación-de-calidad-y-pruebas-automatizadas)
+9. [Evidencias en Video y Validación de Usuarios](#9-evidencias-en-video-y-validación-de-usuarios)
+10. [Conclusiones y Recomendaciones](#10-conclusiones-y-recomendaciones)
 
 ---
 
 ## 1. Resumen Ejecutivo
 
-**DB Health Monitor** es una plataforma moderna de ingeniería de software y observabilidad proactiva diseñada para supervisar, diagnosticar y alertar sobre el estado de salud, rendimiento y disponibilidad de motores de bases de datos NoSQL y en memoria (**MongoDB y Redis**).
+**DB Health Monitor (v1.0)** es una plataforma centralizada y multiusuario de observabilidad proactiva y diagnóstico determinista para **MongoDB** y **Redis**, desplegada en producción en **[https://dbhealth.alvarado1.tech](https://dbhealth.alvarado1.tech)**.
 
-A diferencia de las herramientas tradicionales que se limitan a mostrar gráficos pasivos, DB Health Monitor implementa un **motor de diagnóstico determinista** que normaliza las métricas operativas (latencia de red, memoria residente, saturación de conexiones, operaciones por segundo, evasión de caché y estado de replicación) y calcula un **Puntaje de Salud (Health Score)** normalizado entre 0 y 100 con diagnóstico de causa raíz y recomendaciones automatizadas.
-
-El sistema se diseñó bajo una estricta política de **Aislamiento Multi-Inquilino (Multi-Tenancy por Propiedad)** y **Seguridad Zero-Trust**, garantizando que las credenciales de bases de datos de los clientes se almacenen cifradas en reposo con algoritmos simétricos y nunca sean expuestas en logs ni interfaces públicas.
+El sistema opera de forma **100 % agentless** y de **estricta solo lectura**, normalizando **47 métricas técnicas** (20 de MongoDB y 27 de Redis) cada 30 segundos (configurable de 10 s a 86 400 s) en un **Puntaje de Salud determinista (`0–100`)** con explicaciones claras por métrica. Cuando ocurre una degradación, despacha alertas deduplicadas a **Telegram**, abre tickets automáticos en **GitHub Issues**, ofrece telemetría en vivo dentro de **Visual Studio Code** (`Grupo3UPTFAING.db-health-monitor-nosql v1.3.0` + participante `@dbhealth` en GitHub Copilot + Agent Skill) y registra trazabilidad global en el panel de **Actividad Administrativa**.
 
 ---
 
-## 2. Objetivos del Proyecto
+## 2. Objetivos Medibles del Proyecto y Cumplimiento
 
-### 2.1 Objetivo General
-Desarrollar y desplegar una plataforma robusta y automatizada de observabilidad y diagnóstico de salud para clústeres MongoDB y Redis, con persistencia relacional en PostgreSQL, capacidades de notificación móvil, integración con repositorios Git y extensión para el entorno de desarrollo Visual Studio Code.
-
-### 2.2 Objetivos Específicos
-1. Diseñar e implementar un esquema relacional normalizado en **Tercera Forma Normal (3FN)** en PostgreSQL 16 para almacenar usuarios, instancias monitoreadas, perfiles de umbrales, muestras de métricas históricas, evaluaciones de salud y alertas.
-2. Desarrollar conectores especializados de solo lectura y mínimo privilegio para extraer telemetría nativa de MongoDB y Redis sin sobrecargar los servidores monitoreados.
-3. Implementar un planificador concurrente con bloqueo atómico mediante `SELECT ... FOR UPDATE SKIP LOCKED` para asegurar la recolección distribuida sin duplicación de tareas.
-4. Cumplir con los retos de integración externa de la asignatura:
-   - Bot conversacional e interactivo de **Telegram** para alertamiento y acuse de recibo.
-   - Creación desatendida y aislada de incidencias en **GitHub Issues**.
-   - Extensión nativa de **Visual Studio Code** empaquetada en `.vsix` y **Agent Skill** para asistentes de IA.
-5. Proveer infraestructura como código (**Terraform**), contenedores (**Docker Compose**) y despliegue continuo en la nube (**Railway**).
+| Objetivo | Meta Medible | Resultado Verificado | Estado |
+| :--- | :--- | :--- | :---: |
+| **Catálogo de métricas y motor de salud** | Normalizar >= 40 métricas NoSQL con score determinista `0–100`. | **47 métricas normalizadas** (20 MongoDB + 27 Redis) con diagnóstico por umbral, heurística e informativo. | ✅ Cumplido |
+| **Base de datos relacional en 3FN** | Esquema normalizado con migraciones versionadas y DRP < 5 s. | **13 tablas en 3FN** en PostgreSQL (9 migraciones Alembic + 8 changelogs Liquibase), backups `pg_dump -Fc` con SHA-256 y RTO < 5 s. | ✅ Cumplido |
+| **Concurrencia sin duplicación** | Planificación segura multi-worker sin alertas repetidas. | `SELECT ... FOR UPDATE OF monitoring_schedules SKIP LOCKED`, validación `lease_owner` e índice único parcial de alertas activas. | ✅ Cumplido |
+| **Seguridad Zero-Trust** | 0 exposición de secretos, defensa SSRF/OAuth/XSS y 0 escrituras en BD cliente. | Argon2id, Fernet, OAuth `aud` estricto, bloqueo SSRF/`unix://`, CSP sin `'unsafe-inline'` en `script-src`, forensics redactado y aislamiento multi-bot. | ✅ Cumplido |
+| **Reto de integraciones + VS Code** | Integrar >= 3 herramientas externas y/o extensión VS Code + skill/agente. | **4 integraciones activas** (Telegram, GitHub Issues, Google OAuth 2.0, VS Code Marketplace v1.3.0) + `@dbhealth` Copilot + Agent Skill. | ✅ Cumplido |
+| **Calidad automatizada** | Cobertura automatizada de backend, frontend, extensión y E2E. | **151 pruebas unitarias/lógicas en verde** (114 backend + 32 frontend + 5 VS Code) + integración real + E2E Playwright. | ✅ Cumplido |
 
 ---
 
 ## 3. Arquitectura del Sistema y Tecnologías
 
-El sistema sigue el patrón de **Monolito Modular con Arquitectura Hexagonal (Ports & Adapters)**:
+El sistema está implementado como un **Monolito Modular** con arquitectura de Puertos y Adaptadores ([FD04-Informe-SAD.md](FD04-Informe-SAD.md)):
 
-- **Frontend:** Single Page Application (SPA) construida en **React 18** con **TypeScript 5.8** y empaquetada con **Vite**.
-- **Backend API & Workers:** Construido en **Python 3.13** con **FastAPI** y **SQLAlchemy 2.0**.
-- **Base de Datos del Sistema:** **PostgreSQL 16**, con control de versiones de esquema mediante migraciones **Alembic**.
-- **Motores Monitoreados:** **MongoDB** (vía motor `pymongo`) y **Redis** (vía cliente `redis-py`).
-- **Autenticación y Cifrado:** Hasheo de contraseñas con **Argon2id**, tokens de sesión **JWT (HS256)** y cifrado de cadenas de conexión con **AES-128 Fernet**.
-
-```
-[ Frontend: React + TypeScript ] <──(HTTPS / JWT)──> [ Backend API: FastAPI ]
-                                                              │
-                    ┌─────────────────────────────────────────┼────────────────────────────────────────┐
-                    ▼                                         ▼                                        ▼
-      [ PostgreSQL 16 (Interno) ]               [ Worker Concurrente ]                   [ Notificaciones & Integración ]
-      • Usuarios y Permisos                      • Arrendamiento SKIP LOCKED              • Telegram Bot API
-      • Muestras y Evaluaciones                  • Recolección MongoDB/Redis              • GitHub Issues API
-      • Reglas de Umbrales                       • Evaluación Determinista                • VS Code Extension & Agent Skill
-```
+- **Frontend:** SPA en **React 19.3 + TypeScript 5.9 + Vite 8**, servida sobre **Nginx Unprivileged** con cabeceras de seguridad (CSP estricta, HSTS, `X-Frame-Options: DENY`).
+- **Backend API & Worker:** **Python 3.13 + FastAPI + SQLAlchemy 2.0 + Pydantic v2**, con worker autónomo (`app.workers.monitoring`).
+- **Persistencia de Plataforma:** **PostgreSQL** (esquema de 13 tablas en 3FN gestionado con **Alembic** y respaldado con **Liquibase**).
+- **Motores Monitoreados (Read-Only):** **MongoDB** (`pymongo`: `ping`, `serverStatus`, `currentOp`) y **Redis** (`redis-py`: `PING`, `INFO`, `SLOWLOG`).
+- **Criptografía y Acceso:** Contraseñas con **Argon2id**, JWT **HS256**, credenciales/tokens cifrados con **Fernet (AES-128-CBC + HMAC-SHA256)** y **Google OAuth 2.0**.
 
 ---
 
-## 4. Modelo de Datos y Persistencia Relacional
+## 4. Modelo de Datos y Persistencia Relacional (13 Tablas 3FN)
 
-El modelo de datos se encuentra estructurado en 10 tablas interrelacionadas, documentadas detalladamente en el [Diccionario de Datos](docs/data-dictionary.md):
+El esquema relacional cumple estrictamente la **Tercera Forma Normal (3FN)** y se documenta columna por columna en [docs/data-dictionary.md](docs/data-dictionary.md):
 
-1. `users`: Gestión de usuarios y credenciales Argon2id.
-2. `database_engines`: Catálogo maestro de motores soportados (`mongodb`, `redis`).
-3. `monitored_databases`: Instancias asignadas a cada usuario con parámetros de intervalos, configuración de Telegram y GitHub Issues.
-4. `monitoring_schedules`: Tabla de concurrencia y arrendamiento (`lease_owner`, `lease_expires_at`).
-5. `metric_definitions`: Catálogo formal de métricas (código, unidad, dirección de alarma).
-6. `threshold_profiles`: Agrupaciones lógicas de reglas de advertencia y crítico.
-7. `database_threshold_profiles`: Tabla de enlace entre perfiles e instancias.
-8. `threshold_rules`: Reglas numéricas específicas (`warning_value`, `critical_value`).
-9. `metric_samples`: Muestras de recolección append-only en el tiempo.
-10. `metric_values`: Valores unitarios recolectados en cada muestra.
-11. `health_assessments`: Evaluación final de salud (Score 0-100, estado y fundamentación).
-12. `alerts`: Registro de incidentes con llave de deduplicación y ciclo de vida (`open`, `acknowledged`, `resolved`).
-
----
-
-## 5. Cumplimiento de Requisitos No Funcionales
-
-### 5.1 Sesiones y Seguridad
-- **Autenticación:** Tokens Bearer JWT firmados con clave simétrica secreta, con expiración configurada.
-- **Protección de Datos:** Las cadenas de conexión se almacenan cifradas con `connection_uri_encrypted`.
-- **Aislamiento Multi-Inquilino:** Verificado con pruebas de integración (`test_tenant_isolation_integration.py`): ningún usuario puede acceder a recursos de otro.
-
-### 5.2 Historiales y Auditoría
-- Las muestras de métricas son registros inmutables históricos (*append-only*).
-- El sistema permite filtrar historiales por ventanas de tiempo (`1h`, `6h`, `24h`, `7d`, `all`).
-- Exportación directa de telemetría e incidentes en formatos **CSV** y **JSON**.
-
-### 5.3 Gestión de Caché
-- Soporte especializado para diagnosticar Redis: tasa de aciertos (*hit ratio*), consumo de memoria vs. límite máximo, fragmentación de memoria y políticas de evicción de claves.
-
-### 5.4 Logging Estructurado
-- Salida de logs mediante la librería nativa `logging` con niveles configurables (`DEBUG`, `INFO`, `WARNING`, `ERROR`).
-- Formato uniforme con timestamps en UTC y sin exposición de secretos.
-
-### 5.5 Telemetría y Workers Concurrentes
-- Algoritmo de evaluación determinista: penalizaciones ponderadas por métricas que sobrepasan umbrales configurados.
-- Planificador con exclusión mutua distribuida: dos workers no pueden tomar la misma base de datos al mismo tiempo gracias a `SELECT ... FOR UPDATE SKIP LOCKED`.
+1. `users`: cuentas de usuarios (Argon2id + `is_admin`).
+2. `audit_logs`: bitácora global de accesos, origen (`client_ip`, `channel`, `browser`, `device`, `result`) y operaciones administrativas.
+3. `database_engines`: catálogo maestro de motores (`mongodb`, `redis`).
+4. `monitored_databases`: instancias por propietario, URI cifrada y configuración aislada de Telegram y GitHub Issues.
+5. `monitoring_schedules`: programación 1:1 y estado de arrendamiento concurrente (`lease_owner`, `lease_expires_at`, `last_error`).
+6. `metric_definitions`: catálogo normalizado de 47 métricas operativas.
+7. `threshold_profiles`: perfiles reutilizables por usuario y motor (índice único parcial de perfil predeterminado).
+8. `threshold_rules`: reglas numéricas `warning_value` / `critical_value` (`Numeric(18, 6)`).
+9. `database_threshold_profiles`: asignación 1:1 de perfil por instancia.
+10. `metric_samples`: encabezado inmutable (*append-only*) de cada recolección.
+11. `metric_values`: valores numéricos atómicos por muestra y métrica (1FN/3FN).
+12. `health_assessments`: evaluación consolidada del Health Score (`0–100`) y estado.
+13. `alerts`: ciclo de vida de alertas (`open`, `acknowledged`, `resolved`) con índice único parcial de deduplicación activa.
 
 ---
 
-## 6. Reto de Integraciones Externas
+## 5. Seguridad Zero-Trust y Requisitos No Funcionales
 
-| Integración | Implementación | Evidencia |
-|---|---|---|
-| **Telegram Bot API** | Bot conversacional bidireccional (`/status`, `/alerts`, `/ping`) con botones interactivos para acuse de recibo y aislamiento multi-tenant por Chat ID. | `backend/app/services/telegram_bot.py` |
-| **GitHub Issues API** | Apertura automática de tickets con telemetría completa ante alertas críticas, configurable de forma aislada por base de datos (Zero-Trust, repo propio y token PAT cifrado). | `backend/app/services/github_issues.py` |
-| **Extensión de VS Code** | Extensión nativa con indicador en Status Bar, panel lateral en Activity Bar, árbol de telemetría y comandos integrados en la paleta. Empaquetada en archivo binario autoinstalable `.vsix`. | `vscode-extension/db-health-monitor-1.0.0.vsix` |
-| **Agent Skill de IA** | Definición formal de contexto y capacidades para asistentes de IA (Copilot / Cursor / Antigravity) para diagnosticar bases de datos en lenguaje natural. | `.vscode/skills/dbhealth.md` |
-
----
-
-## 7. Infraestructura y Despliegue Automatizado
-
-1. **Despliegue en la Nube (Railway):**
-   - **Frontend en Producción:** [https://frontend-production-07c5.up.railway.app](https://frontend-production-07c5.up.railway.app)
-   - **Backend & PostgreSQL en Railway:** Despliegue automático conectado al repositorio GitHub.
-2. **Infraestructura como Código (IaC):**
-   - Configuración completa de Terraform en [`terraform/main.tf`](terraform/main.tf) para aprovisionamiento de VPC, subredes, grupos de seguridad, base de datos RDS PostgreSQL y generación automática de secretos.
-3. **Pipelines de CI/CD (GitHub Actions):**
-   - `.github/workflows/ci.yml`: Ejecución automática de pruebas de backend y frontend ante cada push/PR.
-   - `.github/workflows/pages.yml`: Publicación automatizada de la documentación técnica y diagramas Mermaid en GitHub Pages.
-   - `.github/workflows/backup.yml`: Automatización de copias de seguridad de la base de datos PostgreSQL.
+- **Protección SSRF y sockets locales (`network_safety.py`):** bloqueo incondicional de `unix://`, rutas de socket codificadas y direcciones de metadatos cloud (`169.254.169.254`, `metadata.google.internal`), más control de redes privadas/locales mediante `ALLOW_PRIVATE_DB_HOSTS`.
+- **Google OAuth 2.0 fail-closed:** rechaza solicitudes si `GOOGLE_CLIENT_ID` no está definido y verifica `email_verified`, `iss` y `aud`.
+- **Aislamiento multi-inquilino en integraciones:** `GITHUB_TOKEN` global restringido a admins sobre el repositorio del sistema; `TELEGRAM_BOT_TOKEN` compartido controlado por `ALLOW_SHARED_TELEGRAM_BOT`; cada `TelegramBotListener` filtra por `telegram_notifications_enabled = TRUE` y compara su bot token propietario.
+- **Privacidad forense:** `inspect_incident` redacta argumentos de `SLOWLOG` y filtros de `currentOp` para evitar fuga de PII hacia alertas, Telegram o GitHub Issues.
+- **Contenedores endurecidos:** imágenes multi-stage no-root, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true` y autenticación `scram-sha-256`.
 
 ---
 
-## 8. Verificación de Calidad y Pruebas
+## 6. Reto de Integraciones Externas y Visual Studio Code
 
-| Capa | Herramienta | Pruebas Ejecutadas | Resultado |
-|---|---|:---:|:---:|
-| **Backend Unit & Logic** | Pytest | 64 pruebas pasadas | ✅ 100% Exitoso |
-| **Backend Integración Real** | Pytest + PostgreSQL + MongoDB + Redis | 3 pruebas pasadas | ✅ 100% Exitoso |
-| **Frontend Components & API** | Vitest | 25 pruebas pasadas | ✅ 100% Exitoso |
-| **Frontend Compilación & Tipos** | TypeScript + Vite | `tsc -b && vite build` | ✅ 100% Exitoso |
-| **Pruebas de Extremo a Extremo** | Playwright + Edge | 1 prueba de flujo completo | ✅ 100% Exitoso |
+| Integración | Funcionalidad Implementada | Evidencia |
+| :--- | :--- | :--- |
+| **Visual Studio Code (Marketplace)** | Extensión publicada (`Grupo3UPTFAING.db-health-monitor-nosql v1.3.0`) con Status Bar, Activity Bar, Webview de tendencia con CSP/escape XSS, participante `@dbhealth` en GitHub Copilot (`/status`, `/alerts`, `/diagnose`) y 2 LM Tools de solo lectura. | [`vscode-extension/`](vscode-extension/) · [Marketplace](https://marketplace.visualstudio.com/items?itemName=Grupo3UPTFAING.db-health-monitor-nosql) |
+| **Agent Skill de IA** | Definición estructurada de endpoints de solo lectura y heurísticas de diagnóstico para agentes de IA. | [`.vscode/skills/dbhealth.md`](.vscode/skills/dbhealth.md) |
+| **Telegram Bot API** | Alertas push deduplicadas (`warning`, `critical`, `recovery`), comandos `/status`, `/alerts`, `/ping`, `/help` y botones interactivos `status:` y `ack:`. | [`backend/app/services/telegram_bot.py`](backend/app/services/telegram_bot.py) |
+| **GitHub Issues API** | Creación automatizada de incidentes críticos con telemetría y normalización de repositorios `owner/repo`. | [`backend/app/services/github_issues.py`](backend/app/services/github_issues.py) |
+| **Google Cloud OAuth 2.0** | Inicio de sesión federado en producción bajo HTTPS. | [`backend/app/api/routes/authentication.py`](backend/app/api/routes/authentication.py) |
 
 ---
 
-## 9. Conclusiones y Recomendaciones
+## 7. Infraestructura, Automatizaciones CI/CD y Despliegue en Producción
 
-### 9.1 Conclusiones
-1. Se cumplió satisfactoriamente con la totalidad de los requerimientos funcionales y no funcionales exigidos en la asignatura SI-783 Base de Datos II.
-2. La arquitectura de Monolito Modular permitió mantener una estricta separación de responsabilidades, facilitando la incorporación de nuevas capacidades (como la configuración aislada de GitHub Issues y la extensión de VS Code) sin degradar la estabilidad del núcleo.
-3. El uso de PostgreSQL 16 como base de datos relacional del sistema garantiza la integridad referencial, el control transaccional estricto y la coordinación concurrente de los workers de recolección.
+- **Producción en Vivo:** [https://dbhealth.alvarado1.tech](https://dbhealth.alvarado1.tech) · Health Check: [https://dbhealth.alvarado1.tech/api/v1/health](https://dbhealth.alvarado1.tech/api/v1/health)
+- **Portal de Documentación y Diagramas (GitHub Pages):** [https://upt-faing-epis.github.io/si783-2026-ii-si783-2026-ii-proyecto-group-3/](https://upt-faing-epis.github.io/si783-2026-ii-si783-2026-ii-proyecto-group-3/)
+- **Infraestructura como Código (Terraform AWS):** [`terraform/main.tf`](terraform/main.tf) (VPC, subred, SG con SSH cerrado por defecto, EC2 `t3.small` con IMDSv2 obligatorio, EBS `gp3` cifrado y secretos autogenerados con Fernet URL-safe Base64).
+- **Pipelines Automatizados (`.github/workflows/`):**
+  - `ci.yml`: Ruff + Alembic + Pytest (backend), ESLint + Vitest + Build (frontend), `npm test` (extensión VS Code) y verificación de Dockerfiles.
+  - `deploy.yml`: Despliegue continuo por SSH + Docker Compose con migraciones Alembic y verificación de `/api/v1/health/ready`.
+  - `terraform.yml`: Validación `terraform fmt` / `validate` y auditoría de costos.
+  - `liquibase.yml`: Validación de changelogs XML contra PostgreSQL.
+  - `backup.yml`: Respaldo diario `pg_dump -Fc`, verificación SHA-256 y prueba automática de restauración DRP (`TABLE_COUNT >= 12`).
+  - `pages.yml`: Generación y despliegue automático de manuales y diagramas Mermaid a GitHub Pages.
 
-### 9.2 Recomendaciones
-1. Para versiones futuras (V2.0), se sugiere explorar la compatibilidad con motores adicionales como Cassandra o bases de datos de grafos (Neo4j).
-2. Se recomienda mantener la política de rotación periódica de las claves maestras de cifrado (`CREDENTIALS_ENCRYPTION_KEY`) mediante pipelines programados de mantenimiento.
+---
+
+## 8. Verificación de Calidad y Pruebas Automatizadas
+
+| Capa | Herramienta | Resultado Verificado | Estado |
+| :--- | :--- | :--- | :---: |
+| **Backend Unit, Security & Logic** | Pytest + Ruff | **114 passed** (0 errores Ruff) | ✅ 100 % |
+| **Backend Integración Real** | Pytest + PostgreSQL / MongoDB / Redis | Pruebas de aislamiento multi-tenant y concurrencia `SKIP LOCKED` | ✅ Verificado |
+| **Frontend Lint, Unit & Build** | ESLint + Vitest + `tsc -b` + Vite | **32 passed** (9 archivos), 0 errores TS/ESLint, build OK | ✅ 100 % |
+| **Extensión VS Code** | `node --test` (`npm test`) | **5 passed** (manifest, formatters, Copilot, serie histórica y XSS/CSP) | ✅ 100 % |
+| **Pruebas E2E** | Playwright + Docker (`compose.e2e.yaml`) | Flujo completo de registro, MongoDB/Redis reales, alertas y pausa/eliminación | ✅ Sincronizado |
+| **Backups & DRP** | `backup.ps1` / `restore.ps1` + CI | Sintaxis verificada + `docker cp` binario + validación SHA-256 | ✅ Verificado |
+
+---
+
+## 9. Evidencias en Video y Validación de Usuarios
+
+- **Video de Explicación / Venta de la Aplicación (máx. 10 min):** *(Insertar enlace oficial de YouTube / Drive una vez publicado)*
+- **50 Videos de Clientes Utilizando y Explicando la Aplicación:** *(Insertar enlace a la carpeta/playlist pública de evidencias de User Testing)*
+
+---
+
+## 10. Conclusiones y Recomendaciones
+
+### 10.1 Conclusiones
+1. Se implementó y desplegó en producción **DB Health Monitor V1.0**, cumpliendo todos los requerimientos funcionales, no funcionales, de seguridad, base de datos 3FN e integraciones de SI-783 Base de Datos II.
+2. El modelo de 13 tablas en PostgreSQL junto con `SKIP LOCKED`, deduplicación parcial de alertas y auditoría global garantiza consistencia transaccional y trazabilidad completa.
+3. El endurecimiento de seguridad (OAuth `aud`, defensa SSRF/`unix://`, aislamiento multi-tenant en GitHub/Telegram, sanitización forense y CSP estricta) y las **151 pruebas automatizadas** en verde respaldan su operación confiable.
+
+### 10.2 Recomendaciones
+1. Configurar la rotación periódica de `CREDENTIALS_ENCRYPTION_KEY` y almacenamiento externo (S3/object storage) para los respaldos diarios.
+2. En futuras iteraciones (V2.0), evaluar el soporte para nuevos conectores (como Valkey o MongoDB Sharded Clusters avanzados) manteniendo el mismo núcleo de evaluación agnóstico al motor.
