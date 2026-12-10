@@ -42,21 +42,35 @@ export function AlertsPage() {
 
   useEffect(() => {
     let active = true
-    Promise.all([
-      alertsApi.list(filter === 'all' ? undefined : filter),
-      databasesApi.list(),
-    ])
-      .then(([alertResponse, databaseResponse]) => {
-        if (!active) return
-        setAlerts(alertResponse)
-        setDatabases(databaseResponse)
+    databasesApi.list()
+      .then((databaseResponse) => {
+        if (active) setDatabases(databaseResponse)
       })
-      .catch((requestError: unknown) => {
+      .catch(() => {
+        // El error principal se reporta al cargar las alertas
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    async function fetchFilteredAlerts() {
+      await Promise.resolve()
+      if (!active) return
+      setLoading(true)
+      setError('')
+      try {
+        const alertResponse = await alertsApi.list(filter === 'all' ? undefined : filter)
+        if (active) setAlerts(alertResponse)
+      } catch (requestError: unknown) {
         if (active) setError(getErrorMessage(requestError))
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false)
-      })
+      }
+    }
+    void fetchFilteredAlerts()
     return () => {
       active = false
     }
@@ -72,7 +86,11 @@ export function AlertsPage() {
     setError('')
     try {
       const updated = await alertsApi.acknowledge(alert.id)
-      setAlerts((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+      setAlerts((current) =>
+        filter === 'open'
+          ? current.filter((item) => item.id !== updated.id)
+          : current.map((item) => (item.id === updated.id ? updated : item)),
+      )
     } catch (requestError) {
       setError(getErrorMessage(requestError))
     } finally {

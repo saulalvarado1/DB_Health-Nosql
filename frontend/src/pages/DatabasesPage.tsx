@@ -78,7 +78,7 @@ export function DatabasesPage() {
       <PageHeading
         eyebrow="Inventario"
         title="Bases monitorizadas"
-        description="Solo se muestran datos operativos; las URI de conexión nunca regresan desde la API."
+        description="Selecciona una instancia para consultar su salud, sus métricas y su historial."
         action={<Link className="button button--primary" to="/databases/new">Registrar instancia</Link>}
       />
 
@@ -100,7 +100,7 @@ export function DatabasesPage() {
 
         {loading ? <LoadingState /> : filteredDatabases.length ? (
           <div className="table-wrap">
-            <table>
+            <table className="responsive-table">
               <thead>
                 <tr><th>Instancia</th><th>Motor</th><th>Intervalo</th><th>Estado</th><th>Registrada</th><th><span className="sr-only">Acciones</span></th></tr>
               </thead>
@@ -111,7 +111,7 @@ export function DatabasesPage() {
                     key={database.id}
                     onClick={() => void navigate(`/databases/${database.id}`)}
                   >
-                    <td>
+                    <td data-label="Instancia">
                       <Link
                         className="table-link"
                         to={`/databases/${database.id}`}
@@ -120,11 +120,11 @@ export function DatabasesPage() {
                         {database.name}
                       </Link>
                     </td>
-                    <td><span className="engine-label"><span className={`engine-mark engine-mark--${database.engine}`} aria-hidden="true">{database.engine === 'redis' ? 'R' : 'M'}</span>{database.engine}</span></td>
-                    <td className="mono">{database.interval_seconds}s</td>
-                    <td><StatusBadge status={database.is_enabled ? 'enabled' : 'disabled'} /></td>
-                    <td>{formatDate(database.created_at)}</td>
-                    <td onClick={(event) => event.stopPropagation()}>
+                    <td data-label="Motor"><span className="engine-label"><span className={`engine-mark engine-mark--${database.engine}`} aria-hidden="true">{database.engine === 'redis' ? 'R' : 'M'}</span>{database.engine}</span></td>
+                    <td data-label="Intervalo" className="mono">{database.interval_seconds}s</td>
+                    <td data-label="Estado"><StatusBadge status={database.is_enabled ? 'enabled' : 'disabled'} /></td>
+                    <td data-label="Registrada">{formatDate(database.created_at)}</td>
+                    <td data-label="Acciones" onClick={(event) => event.stopPropagation()}>
                       <div className="row-actions">
                         <Button variant="ghost" busy={changingId === database.id} onClick={() => void toggleDatabase(database)}>
                           {database.is_enabled ? 'Pausar' : 'Activar'}

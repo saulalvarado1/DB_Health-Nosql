@@ -33,6 +33,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = readAccessToken()
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
+  headers.set('X-Monitor-Client', 'web')
   if (init.body) headers.set('Content-Type', 'application/json')
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
@@ -84,6 +85,7 @@ export const httpClient = {
     const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
     const token = readAccessToken()
     const headers = new Headers()
+    headers.set('X-Monitor-Client', 'web')
     if (token) headers.set('Authorization', `Bearer ${token}`)
 
     try {

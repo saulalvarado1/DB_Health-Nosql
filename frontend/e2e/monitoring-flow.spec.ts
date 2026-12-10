@@ -16,7 +16,7 @@ async function registerInstance(
   await page.getByLabel('Motor').selectOption(values.engine)
   await page.getByLabel('URI de conexión').fill(values.uri)
   await page.getByLabel('Intervalo de monitoreo').fill('10')
-  await page.getByRole('button', { name: 'Guardar y comenzar monitoreo' }).click()
+  await page.getByRole('button', { name: 'Verificar y guardar' }).click()
   await expect(page.getByRole('heading', { name: values.name })).toBeVisible()
 }
 
@@ -86,7 +86,7 @@ test('recorre el ciclo completo de monitoreo con Redis y MongoDB reales', async 
     await activeAlert.getByRole('button', { name: 'Reconocer alerta' }).click()
     await expect(activeAlert).toContainText('Reconocida')
 
-    await page.getByRole('link', { name: 'Umbrales' }).click()
+    await page.getByRole('link', { name: 'Configuración' }).click()
     const restoredMemoryRule = page
       .locator('form.threshold-rule')
       .filter({ hasText: 'Uso de memoria' })
@@ -120,9 +120,9 @@ test('recorre el ciclo completo de monitoreo con Redis y MongoDB reales', async 
 
     const redisRow = page.locator('tr').filter({ hasText: redisName })
     await redisRow.getByRole('button', { name: 'Pausar' }).click()
-    await expect(redisRow).toContainText('Pausada')
+    await expect(redisRow).toContainText('Monitoreo pausado')
     await redisRow.getByRole('button', { name: 'Activar' }).click()
-    await expect(redisRow).toContainText('Activa')
+    await expect(redisRow).toContainText('Monitoreo activo')
 
     page.once('dialog', (dialog) => dialog.accept())
     await redisRow.getByRole('button', { name: 'Eliminar' }).click()

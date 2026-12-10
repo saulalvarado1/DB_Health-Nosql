@@ -30,15 +30,16 @@ export function Button({
 }
 
 interface PanelProps extends PropsWithChildren {
+  id?: string
   title?: string
   description?: string
   action?: ReactNode
   className?: string
 }
 
-export function Panel({ title, description, action, className = '', children }: PanelProps) {
+export function Panel({ id, title, description, action, className = '', children }: PanelProps) {
   return (
-    <section className={`panel ${className}`.trim()}>
+    <section id={id} className={`panel ${className}`.trim()}>
       {(title || description || action) && (
         <header className="panel__header">
           <div>

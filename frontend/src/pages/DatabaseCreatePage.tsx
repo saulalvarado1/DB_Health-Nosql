@@ -11,7 +11,7 @@ export function DatabaseCreatePage() {
   const [name, setName] = useState('')
   const [engine, setEngine] = useState<DatabaseEngine>('redis')
   const [connectionUri, setConnectionUri] = useState('')
-  const [intervalSeconds, setIntervalSeconds] = useState(30)
+  const [intervalSeconds, setIntervalSeconds] = useState('30')
   const [error, setError] = useState('')
   const [testSuccess, setTestSuccess] = useState('')
   const [busy, setBusy] = useState(false)
@@ -53,13 +53,18 @@ export function DatabaseCreatePage() {
     event.preventDefault()
     setError('')
     setTestSuccess('')
+    const parsedInterval = Number(intervalSeconds)
+    if (!Number.isInteger(parsedInterval) || parsedInterval < 10 || parsedInterval > 86_400) {
+      setError('El intervalo debe ser un número entero entre 10 y 86400 segundos.')
+      return
+    }
     setBusy(true)
     try {
       const database = await databasesApi.create({
         name: name.trim(),
         engine,
         connection_uri: connectionUri.trim(),
-        interval_seconds: intervalSeconds,
+        interval_seconds: parsedInterval,
       })
       setConnectionUri('')
       navigate(`/databases/${database.id}`, { replace: true })
@@ -126,7 +131,7 @@ export function DatabaseCreatePage() {
               required
               placeholder={engine === 'redis' ? 'redis://usuario:contraseña@host:6379/0' : 'mongodb://usuario:contraseña@host:27017/?authSource=admin'}
             />
-            <small>Se verifica la conectividad real antes de guardar y se cifra con AES-256 antes de persistirse. No se puede recuperar posteriormente.</small>
+            <small>Se verifica la conectividad real antes de guardar y se cifra con Fernet (AES-128 + HMAC-SHA256) antes de persistirse. No se puede recuperar posteriormente.</small>
           </label>
 
           {isLocalHostAddress && (
@@ -147,7 +152,7 @@ export function DatabaseCreatePage() {
               <input
                 type="number"
                 value={intervalSeconds}
-                onChange={(event) => setIntervalSeconds(event.target.valueAsNumber)}
+                onChange={(event) => setIntervalSeconds(event.target.value)}
                 min={10}
                 max={86_400}
                 required

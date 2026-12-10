@@ -10,6 +10,41 @@ export interface User {
   id: string
   email: string
   is_active: boolean
+  is_admin: boolean
+  created_at: string
+}
+
+export type UsagePeriod = 'today' | '7d' | '30d'
+
+export interface UsageSummary {
+  start: string
+  end: string
+  users_logged_in: number
+  failed_logins: number
+  pages: { page: string; visits: number }[]
+}
+
+export interface AccountActivity {
+  id: string
+  email: string
+  created_at: string
+  last_login: string | null
+  login_count: number
+}
+
+export interface AuditLog {
+  client_ip: string | null
+  channel: string | null
+  browser: string | null
+  device: string | null
+  result: string | null
+  id: string
+  actor_user_id: string | null
+  actor_email: string | null
+  action: string
+  resource_type: string
+  resource_id: string | null
+  details: Record<string, unknown> | null
   created_at: string
 }
 

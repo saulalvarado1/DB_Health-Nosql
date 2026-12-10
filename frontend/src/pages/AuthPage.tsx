@@ -53,7 +53,7 @@ function GoogleIcon() {
 }
 
 export function AuthPage() {
-  const { user, login, register, loginWithGoogle } = useAuth()
+  const { user, isInitializing, login, register, loginWithGoogle } = useAuth()
   const [mode, setMode] = useState<AuthMode>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -95,9 +95,14 @@ export function AuthPage() {
     if (window.google?.accounts?.id) {
       initGoogle()
     } else {
+      let attempts = 0
+      const maxAttempts = 30
       const timer = window.setInterval(() => {
+        attempts += 1
         if (window.google?.accounts?.id) {
           initGoogle()
+          window.clearInterval(timer)
+        } else if (attempts >= maxAttempts) {
           window.clearInterval(timer)
         }
       }, 300)
@@ -105,6 +110,7 @@ export function AuthPage() {
     }
   }, [loginWithGoogle])
 
+  if (isInitializing) return <div className="boot-screen">Verificando sesión…</div>
   if (user) return <Navigate to="/" replace />
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -133,6 +139,11 @@ export function AuthPage() {
     setError('')
     if (GOOGLE_CLIENT_ID && window.google?.accounts?.id) {
       window.google.accounts.id.prompt()
+      return
+    }
+
+    if (!import.meta.env.DEV) {
+      setError('El acceso con Google no está configurado en este entorno.')
       return
     }
 
@@ -264,7 +275,7 @@ export function AuthPage() {
 
       <aside className="auth-visual" aria-label="Descripción del producto">
         <div>
-          <span className="eyebrow">Visibilidad operativa</span>
+          <div className="engine-pair" aria-label="Motores compatibles"><span>MongoDB</span><span>Redis</span></div>
           <h2>La salud de tus bases NoSQL en un solo lugar.</h2>
           <p>
             Recolección de métricas de solo lectura, historial de salud, umbrales configurables y
@@ -272,9 +283,9 @@ export function AuthPage() {
           </p>
         </div>
         <ul>
-          <li><span>01</span> Credenciales cifradas antes de persistirse</li>
-          <li><span>02</span> Aislamiento de información entre usuarios</li>
-          <li><span>03</span> Conectores de privilegio mínimo</li>
+          <li>Credenciales cifradas</li>
+          <li>Instancias privadas por usuario</li>
+          <li>Conexiones de solo lectura</li>
         </ul>
       </aside>
     </main>

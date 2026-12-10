@@ -1,7 +1,11 @@
 import type {
   AccessTokenResponse,
+  AccountActivity,
+  UsagePeriod,
+  UsageSummary,
   Alert,
   AlertStatus,
+  AuditLog,
   AuthCredentials,
   CreateMonitoredDatabase,
   GitHubTestIssueRequest,
@@ -28,6 +32,7 @@ export const authApi = {
     httpClient.post<AccessTokenResponse>('/auth/login', credentials),
   googleLogin: (credential: string) =>
     httpClient.post<AccessTokenResponse>('/auth/google', { credential }),
+  visit: (page: string) => httpClient.post<void>('/auth/page-visits', { page }),
   me: () => httpClient.get<User>('/auth/me'),
 }
 
@@ -90,4 +95,24 @@ export const alertsApi = {
     httpClient.get<Alert[]>(`/alerts${status ? `?status=${segment(status)}` : ''}`),
   acknowledge: (alertId: string) =>
     httpClient.post<Alert>(`/alerts/${segment(alertId)}/acknowledge`),
+}
+
+export const adminApi = {
+  summary: (period: UsagePeriod) => httpClient.get<UsageSummary>('/admin/usage-summary?period=' + period),
+  accounts: (params: { limit: number; offset: number; actorEmail: string }) => {
+    const query = new URLSearchParams({ limit: String(params.limit), offset: String(params.offset),
+      actor_email: params.actorEmail })
+    return httpClient.get<AccountActivity[]>('/admin/accounts?' + query)
+  },
+  auditLogs: (params?: { limit?: number; offset?: number; action?: string; actorId?: string; actorEmail?: string; channel?: string; result?: string }) => {
+    const query = new URLSearchParams()
+    query.set('limit', String(params?.limit ?? 200))
+    query.set('offset', String(params?.offset ?? 0))
+    if (params?.channel) query.set('channel', params.channel)
+    if (params?.result) query.set('result', params.result)
+    if (params?.action) query.set('action', params.action)
+    if (params?.actorId) query.set('actor_id', params.actorId)
+    if (params?.actorEmail) query.set('actor_email', params.actorEmail)
+    return httpClient.get<AuditLog[]>(`/admin/audit-logs?${query.toString()}`)
+  },
 }

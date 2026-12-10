@@ -2,7 +2,7 @@ import { PageHeading, Panel } from '../components/ui'
 
 export function DocumentationPage() {
   return (
-    <div className="content-stack">
+    <div className="page documentation">
       <PageHeading
         title="Documentación Técnica"
         description="Especificación de arquitectura, modelo de telemetría y ecosistema de integraciones en producción."

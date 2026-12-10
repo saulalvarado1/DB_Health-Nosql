@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import type { HistoryTimeRange, MonitoredDatabase, MonitoringHistory } from '../api/contracts'
@@ -29,7 +29,8 @@ export function DatabaseDetailPage() {
   const [history, setHistory] = useState<MonitoringHistory[]>([])
   const [selectedRange, setSelectedRange] = useState<HistoryTimeRange>('all')
   const [name, setName] = useState('')
-  const [intervalSeconds, setIntervalSeconds] = useState(30)
+  const [intervalSeconds, setIntervalSeconds] = useState('30')
+  const historyRequestSeq = useRef(0)
   const [error, setError] = useState('')
   const [refreshError, setRefreshError] = useState('')
   const [success, setSuccess] = useState('')
@@ -87,7 +88,9 @@ export function DatabaseDetailPage() {
 
   const refreshHistory = useCallback(
     async (rangeToUse = selectedRange) => {
+      const requestId = ++historyRequestSeq.current
       const updatedHistory = await databasesApi.history(databaseId, 100, rangeToUse)
+      if (requestId !== historyRequestSeq.current) return
       setHistory(updatedHistory)
       setLastUpdatedAt(new Date().toISOString())
     },
@@ -96,14 +99,18 @@ export function DatabaseDetailPage() {
 
   const handleRangeChange = useCallback(
     async (newRange: HistoryTimeRange) => {
+      const requestId = ++historyRequestSeq.current
       setSelectedRange(newRange)
       setError('')
       try {
         const updatedHistory = await databasesApi.history(databaseId, 100, newRange)
+        if (requestId !== historyRequestSeq.current) return
         setHistory(updatedHistory)
         setLastUpdatedAt(new Date().toISOString())
       } catch (requestError) {
-        setError(getErrorMessage(requestError))
+        if (requestId === historyRequestSeq.current) {
+          setError(getErrorMessage(requestError))
+        }
       }
     },
     [databaseId],
@@ -121,12 +128,34 @@ export function DatabaseDetailPage() {
   useEffect(() => {
     if (!databaseId) return
     let active = true
-    Promise.all([databasesApi.get(databaseId), databasesApi.history(databaseId, 50)])
-      .then(([databaseResponse, historyResponse]) => {
-        if (!active) return
+    const requestId = ++historyRequestSeq.current
+    async function loadDetail() {
+      await Promise.resolve()
+      if (!active) return
+      setLoading(true)
+      setDatabase(null)
+      setHistory([])
+      setSelectedRange('all')
+      setError('')
+      setRefreshError('')
+      setSuccess('')
+      setTelegramBotToken('')
+      setTelegramSuccess('')
+      setTelegramError('')
+      setGithubToken('')
+      setGithubSuccess('')
+      setGithubError('')
+      setLastGithubIssueUrl('')
+      setLastGithubIssueNumber(null)
+      try {
+        const [databaseResponse, historyResponse] = await Promise.all([
+          databasesApi.get(databaseId),
+          databasesApi.history(databaseId, 100),
+        ])
+        if (!active || requestId !== historyRequestSeq.current) return
         setDatabase(databaseResponse)
         setName(databaseResponse.name)
-        setIntervalSeconds(databaseResponse.interval_seconds)
+        setIntervalSeconds(String(databaseResponse.interval_seconds))
         setTelegramEnabled(databaseResponse.telegram_notifications_enabled ?? false)
         setTelegramChatId(databaseResponse.telegram_chat_id ?? '')
         setNotifyWarning(databaseResponse.notify_on_warning ?? false)
@@ -136,13 +165,13 @@ export function DatabaseDetailPage() {
         setGithubRepository(databaseResponse.github_repository ?? '')
         setHistory(historyResponse)
         setLastUpdatedAt(new Date().toISOString())
-      })
-      .catch((requestError: unknown) => {
+      } catch (requestError: unknown) {
         if (active) setError(getErrorMessage(requestError))
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false)
-      })
+      }
+    }
+    void loadDetail()
     return () => {
       active = false
     }
@@ -196,15 +225,21 @@ export function DatabaseDetailPage() {
 
   async function saveSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setBusyAction('save')
     setError('')
     setSuccess('')
+    const parsedInterval = Number(intervalSeconds)
+    if (!Number.isInteger(parsedInterval) || parsedInterval < 10 || parsedInterval > 86_400) {
+      setError('El intervalo debe ser un número entero entre 10 y 86400 segundos.')
+      return
+    }
+    setBusyAction('save')
     try {
       const updated = await databasesApi.update(databaseId, {
         name: name.trim(),
-        interval_seconds: intervalSeconds,
+        interval_seconds: parsedInterval,
       })
       setDatabase(updated)
+      setIntervalSeconds(String(updated.interval_seconds))
       setSuccess('Configuración actualizada.')
     } catch (requestError) {
       setError(getErrorMessage(requestError))
@@ -349,6 +384,10 @@ export function DatabaseDetailPage() {
 
       {database && (
         <>
+          <nav className="section-links" aria-label="Secciones de la instancia">
+            <a href="#metricas">Métricas</a><a href="#configuracion">Configuración</a>
+            <a href="#integraciones">Integraciones</a><a href="#historial">Historial</a>
+          </nav>
           <section className="metric-grid">
             <article className="metric-card"><span>Puntaje de salud</span><strong>{latest ? latest.health_score : '—'}</strong><small>{latest ? <StatusBadge status={latest.health_status} /> : 'Sin muestras'}</small></article>
             {featuredMetrics.map((metric) => (
@@ -357,7 +396,7 @@ export function DatabaseDetailPage() {
           </section>
 
           <Panel
-            title="Métricas actuales"
+            id="metricas" title="Métricas actuales"
             description={metricSample
               ? `${isShowingPreviousMetrics ? 'Última muestra correcta' : 'Última muestra'}: ${formatDateWithSeconds(metricSample.collected_at)}. Abre cada grupo para consultar sus diagnósticos; solo los umbrales configurados afectan el puntaje y las alertas.`
               : 'Todavía no existe una muestra para esta instancia.'}
@@ -373,21 +412,21 @@ export function DatabaseDetailPage() {
           </Panel>
 
           <div className="detail-grid">
-            <Panel title="Tendencia de salud" description="Puntaje de las últimas 50 evaluaciones.">
+            <Panel title="Tendencia de salud" description="Puntaje de las últimas 100 evaluaciones.">
               <HealthChart history={history} />
             </Panel>
 
-            <Panel title="Configuración" action={<Link className="text-action" to={`/thresholds?database=${database.id}`}>Editar umbrales</Link>}>
+            <Panel id="configuracion" title="Configuración" action={<Link className="text-action" to={`/thresholds?database=${database.id}`}>Editar umbrales</Link>}>
               <form className="form-stack" onSubmit={saveSettings}>
                 <label className="field"><span>Nombre</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required /></label>
-                <label className="field"><span>Intervalo (segundos)</span><input type="number" value={intervalSeconds} onChange={(event) => setIntervalSeconds(event.target.valueAsNumber)} min={10} max={86_400} required /></label>
+                <label className="field"><span>Intervalo (segundos)</span><input type="number" value={intervalSeconds} onChange={(event) => setIntervalSeconds(event.target.value)} min={10} max={86_400} required /></label>
                 <Button type="submit" busy={busyAction === 'save'}>Guardar cambios</Button>
               </form>
             </Panel>
           </div>
 
           {/* Hub de Notificaciones y Canales DevOps (Telegram & GitHub) */}
-          <section className="integration-hub" aria-label="Canales de Notificación e Integraciones">
+          <section id="integraciones" className="integration-hub" aria-label="Canales de Notificación e Integraciones">
             <div className="integration-hub__header">
               <div>
                 <span className="eyebrow">Canales y DevOps</span>
@@ -416,11 +455,11 @@ export function DatabaseDetailPage() {
 
                   <div className="channel-card__controls">
                     {telegramEnabled && telegramChatId.trim() ? (
-                      <span className="badge-pill badge-pill--success">🟢 Conectado</span>
+                      <span className="badge-pill badge-pill--success">Destino indicado</span>
                     ) : telegramEnabled ? (
                       <span className="badge-pill badge-pill--warning">⚠️ Falta Chat ID</span>
                     ) : (
-                      <span className="badge-pill badge-pill--muted">⚪ Inactivo</span>
+                      <span className="badge-pill badge-pill--muted">Inactivo</span>
                     )}
 
                     <label className="toggle-switch" title={telegramEnabled ? 'Desactivar notificaciones de Telegram' : 'Activar notificaciones de Telegram'}>
@@ -499,7 +538,7 @@ export function DatabaseDetailPage() {
                           </span>
                         )}
                       </span>
-                      <span style={{ fontSize: '11px', color: 'var(--text-dim)' }}>🛡️ Cifrado AES-256</span>
+                      <span style={{ fontSize: '11px', color: 'var(--text-dim)' }}>🛡️ Cifrado Fernet</span>
                     </span>
                     <div className="input-eye-wrapper">
                       <input
@@ -601,11 +640,11 @@ export function DatabaseDetailPage() {
 
                   <div className="channel-card__controls">
                     {githubIssuesEnabled && githubRepository.trim() ? (
-                      <span className="badge-pill badge-pill--success">🟢 Conectado</span>
+                      <span className="badge-pill badge-pill--success">Destino indicado</span>
                     ) : githubIssuesEnabled ? (
                       <span className="badge-pill badge-pill--warning">⚠️ Falta Repo</span>
                     ) : (
-                      <span className="badge-pill badge-pill--muted">⚪ Inactivo</span>
+                      <span className="badge-pill badge-pill--muted">Inactivo</span>
                     )}
 
                     <label className="toggle-switch" title={githubIssuesEnabled ? 'Desactivar GitHub Issues' : 'Activar GitHub Issues'}>
@@ -673,19 +712,19 @@ export function DatabaseDetailPage() {
                           <strong>2. Token de acceso (Personal Access Token):</strong> Genera un token en GitHub con permisos de escritura en <strong>Issues</strong> (<code>repo</code> o <code>Issues: Read and Write</code>).
                         </li>
                         <li>
-                          <strong>3. Seguridad garantizada:</strong> Tu token se almacena cifrado con AES-256 en la base de datos y nunca se expone en respuestas de la API.
+                          <strong>3. Seguridad garantizada:</strong> Tu token se almacena cifrado con Fernet (AES-128 + HMAC-SHA256) en la base de datos y nunca se expone en respuestas de la API.
                         </li>
                       </ul>
                     </div>
                   )}
 
                   <label className="field">
-                    <span>Repositorio de GitHub (owner/repo)</span>
+                    <span>Repositorio de GitHub (owner/repo o URL)</span>
                     <input
                       type="text"
                       value={githubRepository}
                       onChange={(e) => setGithubRepository(e.target.value)}
-                      placeholder="Ej: mi-usuario/mi-bd-incidentes"
+                      placeholder="Ej: mi-usuario/mi-bd-incidentes o https://github.com/mi-usuario/mi-bd-incidentes"
                       disabled={!githubIssuesEnabled}
                     />
                     <small>Repositorio donde se crearán los tickets ante alertas críticas.</small>
@@ -701,7 +740,7 @@ export function DatabaseDetailPage() {
                           </span>
                         )}
                       </span>
-                      <span style={{ fontSize: '11px', color: 'var(--text-dim)' }}>🛡️ Cifrado AES-256</span>
+                      <span style={{ fontSize: '11px', color: 'var(--text-dim)' }}>🛡️ Cifrado Fernet</span>
                     </span>
                     <div className="input-eye-wrapper">
                       <input
@@ -750,7 +789,7 @@ export function DatabaseDetailPage() {
           </section>
 
           <Panel
-            title="Historial de monitoreo"
+            id="historial" title="Historial de monitoreo"
             description="Las muestras son registros históricos y no se sobrescriben."
             action={
               history.length > 0 ? (

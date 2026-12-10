@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import type { MonitoredDatabase, ThresholdProfile, ThresholdRule } from '../api/contracts'
@@ -15,8 +15,8 @@ function RuleEditor({
   rule: ThresholdRule
   onSaved: (profile: ThresholdProfile) => void
 }) {
-  const [warningValue, setWarningValue] = useState(rule.warning_value)
-  const [criticalValue, setCriticalValue] = useState(rule.critical_value)
+  const [warningValue, setWarningValue] = useState(String(rule.warning_value))
+  const [criticalValue, setCriticalValue] = useState(String(rule.critical_value))
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -26,9 +26,21 @@ function RuleEditor({
     setError('')
     setSaved(false)
 
+    const parsedWarning = Number(warningValue)
+    const parsedCritical = Number(criticalValue)
+    if (
+      warningValue.trim() === '' ||
+      criticalValue.trim() === '' ||
+      !Number.isFinite(parsedWarning) ||
+      !Number.isFinite(parsedCritical)
+    ) {
+      setError('Ingresa valores numéricos válidos para advertencia y crítica.')
+      return
+    }
+
     const isValid = rule.alert_direction === 'above'
-      ? warningValue < criticalValue
-      : warningValue > criticalValue
+      ? parsedWarning < parsedCritical
+      : parsedWarning > parsedCritical
     if (!isValid) {
       setError(
         rule.alert_direction === 'above'
@@ -42,8 +54,8 @@ function RuleEditor({
     try {
       onSaved(
         await databasesApi.updateThreshold(databaseId, rule.metric_code, {
-          warning_value: warningValue,
-          critical_value: criticalValue,
+          warning_value: parsedWarning,
+          critical_value: parsedCritical,
         }),
       )
       setSaved(true)
@@ -60,8 +72,8 @@ function RuleEditor({
         <div><strong>{rule.display_name}</strong><code>{rule.metric_code}</code></div>
         <span>Alerta cuando está {rule.alert_direction === 'above' ? 'por encima' : 'por debajo'}</span>
       </div>
-      <label className="field"><span>Advertencia ({rule.unit})</span><input type="number" step="any" value={warningValue} onChange={(event) => setWarningValue(event.target.valueAsNumber)} required /></label>
-      <label className="field"><span>Crítica ({rule.unit})</span><input type="number" step="any" value={criticalValue} onChange={(event) => setCriticalValue(event.target.valueAsNumber)} required /></label>
+      <label className="field"><span>Advertencia ({rule.unit})</span><input type="number" step="any" value={warningValue} onChange={(event) => setWarningValue(event.target.value)} required /></label>
+      <label className="field"><span>Crítica ({rule.unit})</span><input type="number" step="any" value={criticalValue} onChange={(event) => setCriticalValue(event.target.value)} required /></label>
       <Button type="submit" variant="secondary" busy={busy}>Guardar regla</Button>
       {error && <div className="threshold-rule__message"><ErrorNotice message={error} /></div>}
       {saved && <div className="threshold-rule__message"><SuccessNotice message="Regla guardada." /></div>}
@@ -76,28 +88,32 @@ export function ThresholdsPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const selectedId = searchParams.get('database') ?? ''
+  const initialSelectedIdRef = useRef(selectedId)
 
   useEffect(() => {
     let active = true
     databasesApi.list()
       .then((response) => {
         if (!active) return
-      setDatabases(response)
-      if (response.length > 0 && !response.some((database) => database.id === selectedId)) {
-        const first = response[0]
-        if (first) setSearchParams({ database: first.id }, { replace: true })
-      }
+        setDatabases(response)
+        const currentSelected = initialSelectedIdRef.current
+        if (response.length > 0 && !response.some((database) => database.id === currentSelected)) {
+          const first = response[0]
+          if (first) setSearchParams({ database: first.id }, { replace: true })
+        } else if (response.length === 0) {
+          setLoading(false)
+        }
       })
       .catch((requestError: unknown) => {
-        if (active) setError(getErrorMessage(requestError))
-      })
-      .finally(() => {
-        if (active && !selectedId) setLoading(false)
+        if (active) {
+          setError(getErrorMessage(requestError))
+          setLoading(false)
+        }
       })
     return () => {
       active = false
     }
-  }, [selectedId, setSearchParams])
+  }, [setSearchParams])
 
   useEffect(() => {
     if (!selectedId) {

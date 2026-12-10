@@ -13,6 +13,12 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: false,
+        bypass(request) {
+          delete request.headers['x-forwarded-for']
+          if (request.socket.remoteAddress) {
+            request.headers['x-forwarded-for'] = request.socket.remoteAddress
+          }
+        },
       },
     },
   },

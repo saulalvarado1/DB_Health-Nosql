@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 
+import { authApi } from '../api/resources'
 import { useAuth } from '../auth/useAuth'
 import { readAccessToken } from '../core/token-store'
 import { Button } from './ui'
@@ -12,22 +13,49 @@ const navigation = [
   { to: '/alerts', label: 'Alertas', glyph: '!' },
 ]
 
+const adminNavigation = { to: '/admin/activity', label: 'Actividad global', glyph: '☷' }
+
+const pages: Record<string, string> = {
+  '/': 'dashboard', '/databases': 'databases', '/databases/new': 'database_create',
+  '/thresholds': 'thresholds', '/alerts': 'alerts', '/docs': 'docs', '/admin/activity': 'admin_activity',
+}
+
 export function AppShell() {
   const { user, logout } = useAuth()
-  const [showTokenModal, setShowTokenModal] = useState(false)
-  const [tokenCopied, setTokenCopied] = useState(false)
+  const { pathname } = useLocation()
+  const previousVisit = useRef('')
+  useEffect(() => {
+    const path = pathname.replace(/\/$/, '') || '/'
+    const page = pages[path] ?? (/^\/databases\/[^/]+$/.test(path) ? 'database_detail' : undefined)
+    const visit = user?.id + '|' + path
+    if (!user || !page || (page === 'admin_activity' && !user.is_admin) || previousVisit.current === visit) return
+    previousVisit.current = visit
+    void authApi.visit(page).catch(() => {})
+  }, [pathname, user])
 
-  const activeToken = readAccessToken() || ''
+  const tokenDialog = useRef<HTMLDialogElement>(null)
+  const accountMenu = useRef<HTMLDetailsElement>(null)
+  const [activeToken, setActiveToken] = useState('')
+  const [copyStatus, setCopyStatus] = useState('')
 
-  function handleCopyToken() {
-    if (!activeToken) return
-    navigator.clipboard.writeText(activeToken)
-    setTokenCopied(true)
-    setTimeout(() => setTokenCopied(false), 2500)
+  function openToken() {
+    setCopyStatus('')
+    setActiveToken(readAccessToken() ?? '')
+    tokenDialog.current?.showModal()
+  }
+
+  async function copyToken() {
+    try {
+      await navigator.clipboard.writeText(activeToken)
+      setCopyStatus('Token copiado')
+    } catch {
+      setCopyStatus('Selecciona el token y cópialo manualmente.')
+    }
   }
 
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#contenido">Saltar al contenido</a>
       <aside className="sidebar">
         <NavLink to="/" className="brand" aria-label="DB Health Monitor, inicio">
           <img src="/logo.svg" alt="" width="42" height="42" />
@@ -49,6 +77,15 @@ export function AppShell() {
               {item.label}
             </NavLink>
           ))}
+          {user?.is_admin && (
+            <NavLink
+              to={adminNavigation.to}
+              className={({ isActive }) => `nav-item${isActive ? ' nav-item--active' : ''}`}
+            >
+              <span className="nav-item__glyph" aria-hidden="true">{adminNavigation.glyph}</span>
+              {adminNavigation.label}
+            </NavLink>
+          )}
         </nav>
 
         <div className="sidebar__footer">
@@ -58,15 +95,14 @@ export function AppShell() {
             </span>
             <span>
               <strong>{user?.email}</strong>
-              <small>Sesión protegida</small>
+              <small>{user?.is_admin ? 'Administración' : 'Cuenta de usuario'}</small>
               <button
                 type="button"
-                className="text-action"
-                style={{ fontSize: '0.8rem', padding: '4px 0', display: 'block', textAlign: 'left', fontWeight: 600 }}
-                onClick={() => setShowTokenModal(true)}
+                className="text-action account-token"
+                onClick={openToken}
                 title="Ver y copiar token JWT para conectar con la extensión de VS Code"
               >
-                🔑 Token para VS Code
+                Token para VS Code
               </button>
             </span>
           </div>
@@ -81,13 +117,26 @@ export function AppShell() {
         </div>
       </aside>
 
-      <main className="main-content">
+      <main className="main-content" id="contenido" tabIndex={-1}>
         <div className="mobile-bar">
           <NavLink to="/" className="brand" aria-label="DB Health Monitor, inicio">
             <img src="/logo.svg" alt="" width="36" height="36" />
             <strong>DB Health Monitor</strong>
           </NavLink>
-          <Button variant="ghost" onClick={logout}>Salir</Button>
+          <details className="account-menu" ref={accountMenu} onKeyDown={event => {
+            if (event.key === 'Escape' && accountMenu.current) {
+              accountMenu.current.open = false
+              accountMenu.current.querySelector('summary')?.focus()
+            }
+          }}>
+            <summary>Cuenta</summary>
+            <div className="account-menu__body">
+              <strong>{user?.email}</strong>
+              <NavLink to="/docs" onClick={() => { if (accountMenu.current) accountMenu.current.open = false }}>Documentación</NavLink>
+              <button type="button" onClick={openToken}>Token para VS Code</button>
+              <button type="button" onClick={logout}>Cerrar sesión</button>
+            </div>
+          </details>
         </div>
         <Outlet />
       </main>
@@ -104,93 +153,30 @@ export function AppShell() {
             <small>{item.label}</small>
           </NavLink>
         ))}
+        {user?.is_admin && (
+          <NavLink
+            to={adminNavigation.to}
+            className={({ isActive }) => (isActive ? 'mobile-nav__active' : '')}
+          >
+            <span aria-hidden="true">{adminNavigation.glyph}</span>
+            <small>Actividad</small>
+          </NavLink>
+        )}
       </nav>
 
-      {showTokenModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.75)',
-            backdropFilter: 'blur(3px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-            padding: '16px'
-          }}
-          onClick={() => setShowTokenModal(false)}
-        >
-          <div
-            style={{
-              background: 'var(--surface)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius)',
-              padding: '24px',
-              maxWidth: '540px',
-              width: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)'
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                🔑 Token de Acceso para VS Code
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowTokenModal(false)}
-                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.3rem', cursor: 'pointer', padding: '4px' }}
-                aria-label="Cerrar ventana"
-              >
-                ✕
-              </button>
-            </div>
-
-            <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: '1.5' }}>
-              Usa este token para conectar la extensión oficial de <strong>DB Health Monitor</strong> en Visual Studio Code con tu cuenta:
-            </p>
-
-            <textarea
-              readOnly
-              value={activeToken}
-              rows={4}
-              style={{
-                width: '100%',
-                background: 'var(--canvas)',
-                border: '1px solid var(--border)',
-                borderRadius: '6px',
-                color: '#10b981',
-                fontFamily: 'var(--mono)',
-                fontSize: '0.82rem',
-                padding: '12px',
-                resize: 'none',
-                wordBreak: 'break-all',
-                outline: 'none'
-              }}
-              onClick={(e) => (e.target as HTMLTextAreaElement).select()}
-            />
-
-            <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '6px', padding: '10px 14px', fontSize: '0.84rem', color: '#a7f3d0' }}>
-              💡 <strong>Instrucciones:</strong> En VS Code abre el panel lateral <em>DB Health Monitor</em> ➔ haz clic en <em>🔑 Conectar con Token</em> ➔ pega este código con <code>Ctrl + V</code>.
-            </div>
-
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '6px' }}>
-              <Button variant="secondary" onClick={() => setShowTokenModal(false)}>
-                Cerrar
-              </Button>
-              <Button variant="primary" onClick={handleCopyToken}>
-                {tokenCopied ? '✅ ¡Copiado!' : '📋 Copiar Token'}
-              </Button>
-            </div>
-          </div>
+      <dialog className="token-dialog" ref={tokenDialog} aria-labelledby="token-title"
+        onClose={() => setActiveToken('')}>
+        <h2 id="token-title">Conectar VS Code</h2>
+        <p>En la extensión DB Health Monitor, selecciona <strong>Conectar con Token</strong> y pega este token de tu sesión.</p>
+        <label className="field"><span>Token de acceso</span>
+          <textarea readOnly rows={4} value={activeToken} onFocus={event => event.target.select()} />
+        </label>
+        <p role="status">{copyStatus}</p>
+        <div className="form-actions">
+          <Button variant="secondary" onClick={() => tokenDialog.current?.close()}>Cerrar</Button>
+          <Button disabled={!activeToken} onClick={() => void copyToken()}>Copiar token</Button>
         </div>
-      )}
+      </dialog>
     </div>
   )
 }

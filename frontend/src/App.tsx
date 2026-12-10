@@ -4,6 +4,7 @@ import { useAuth } from './auth/useAuth'
 import { AppShell } from './components/AppShell'
 import { LoadingState } from './components/ui'
 import { AlertsPage } from './pages/AlertsPage'
+import { AdminActivityPage } from './pages/AdminActivityPage'
 import { AuthPage } from './pages/AuthPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { DatabaseCreatePage } from './pages/DatabaseCreatePage'
@@ -31,6 +32,7 @@ export function App() {
         <Route path="thresholds" element={<ThresholdsPage />} />
         <Route path="alerts" element={<AlertsPage />} />
         <Route path="docs" element={<DocumentationPage />} />
+        <Route path="admin/activity" element={<AdminActivityPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

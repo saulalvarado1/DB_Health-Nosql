@@ -74,7 +74,6 @@ export function DashboardPage() {
           <div className="dashboard-grid">
             <Panel
               title="Estado de instancias"
-              description="La carga del historial se limita a cuatro solicitudes simultáneas."
               action={<Link className="text-action" to="/databases">Ver todas</Link>}
             >
               {snapshot?.databases.length ? (
