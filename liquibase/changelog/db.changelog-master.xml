@@ -25,4 +25,13 @@
     <!-- 05: Columnas para integración de alertas push con Telegram Bot -->
     <include file="05-add-telegram-notification-columns.xml" relativeToChangelogFile="true"/>
 
+    <!-- 06: Columnas para integración con GitHub Issues (Alembic 0007) -->
+    <include file="06-add-github-issues-columns.xml" relativeToChangelogFile="true"/>
+
+    <!-- 07: Rol administrador y bitácora global de auditoría (Alembic 0008) -->
+    <include file="07-add-admin-audit-logs.xml" relativeToChangelogFile="true"/>
+
+    <!-- 08: Metadatos de origen y resultado en audit_logs (Alembic 0009) -->
+    <include file="08-add-audit-origin-columns.xml" relativeToChangelogFile="true"/>
+
 </databaseChangeLog>

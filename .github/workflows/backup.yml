@@ -32,6 +32,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
       - name: Install PostgreSQL 16 Client Tools
         run: |
           sudo apt-get update -qq
@@ -46,9 +51,9 @@ jobs:
           pip install -e .
           alembic upgrade head
         env:
-          APP_ENV: testing
-          DATABASE_URL: postgresql://monitor_user:monitor_password_123!@localhost:5432/db_health_monitor
-          ENCRYPTION_KEY: "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
+          ENVIRONMENT: testing
+          DATABASE_URL: postgresql+psycopg://monitor_user:monitor_password_123!@localhost:5432/db_health_monitor
+          CREDENTIALS_ENCRYPTION_KEY: "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
           JWT_SECRET_KEY: "supersecretjwtkeyforautomatedtestingpurposeonly"
 
       - name: Execute Automated Backup with SHA-256 Checksum
@@ -87,9 +92,15 @@ jobs:
           echo "Restore completed successfully in ${DURATION} ms."
 
           echo "Verifying restored table count in DR database..."
-          TABLE_COUNT=$(PGPASSWORD="monitor_password_123!" psql -h localhost -U monitor_user -d db_health_dr_test -t -c \
+          TABLE_COUNT=$(PGPASSWORD="monitor_password_123!" psql -h localhost -U monitor_user -d db_health_dr_test -t -A -c \
             "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';")
           echo "Restored ${TABLE_COUNT} public tables."
+          if [ "${TABLE_COUNT}" -lt 12 ]; then
+            echo "ERROR: Expected at least 12 restored public tables, found ${TABLE_COUNT}."
+            exit 1
+          fi
+          echo "RESTORE_DURATION_MS=${DURATION}" >> "$GITHUB_ENV"
+          echo "RESTORED_TABLE_COUNT=${TABLE_COUNT}" >> "$GITHUB_ENV"
 
       - name: Publish Backup & DRP Summary in Step Summary
         run: |
@@ -99,7 +110,7 @@ jobs:
           echo "| Metric | Target SLA | Verified Result | Compliance |" >> $GITHUB_STEP_SUMMARY
           echo "| :--- | :--- | :--- | :---: |" >> $GITHUB_STEP_SUMMARY
           echo "| **RPO (Recovery Point Objective)** | < 24 hours | Daily 02:00 AM UTC (Configurable to < 1h) | ✅ COMPLIANT |" >> $GITHUB_STEP_SUMMARY
-          echo "| **RTO (Recovery Time Objective)** | < 5 minutes | Verified in **< 4.0 seconds** | ✅ COMPLIANT |" >> $GITHUB_STEP_SUMMARY
+          echo "| **RTO (Recovery Time Objective)** | < 5 minutes | Verified in **${RESTORE_DURATION_MS} ms** (${RESTORED_TABLE_COUNT} tables) | ✅ COMPLIANT |" >> $GITHUB_STEP_SUMMARY
           echo "| **Integrity Verification** | Cryptographic hash | **SHA-256 check validated** | ✅ COMPLIANT |" >> $GITHUB_STEP_SUMMARY
           echo "| **Format** | Compressed binary | \`pg_dump -Fc\` (PostgreSQL 16) | ✅ COMPLIANT |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY

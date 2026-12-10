@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Script automatizado de respaldo (Backup) para PostgreSQL en DB Health Monitor.
 .DESCRIPTION
@@ -59,11 +59,20 @@ $Success = $false
 if (![string]::IsNullOrWhiteSpace($ContainerName)) {
     Log-Message "Contenedor PostgreSQL detectado: $ContainerName" "Green"
     Log-Message "Ejecutando pg_dump en contenedor Docker..." "Cyan"
-    
-    # Ejecutar pg_dump dentro del contenedor y redirigir el stream binario
-    docker exec $ContainerName pg_dump -U $DbUser -d $DbName -Fc -b -v > $BackupFilePath 2>> $LogFilePath
-    if ($LASTEXITCODE -eq 0 -and (Test-Path $BackupFilePath) -and ((Get-Item $BackupFilePath).Length -gt 0)) {
-        $Success = $true
+
+    # Escribir el dump binario dentro del contenedor y copiarlo con docker cp
+    # (evita la corrupcion por redireccion de texto '>' de PowerShell en Windows)
+    $ContainerTempFile = "/tmp/${BackupFileName}"
+    try {
+        docker exec $ContainerName pg_dump -U $DbUser -d $DbName -Fc -b -v -f $ContainerTempFile 2>> $LogFilePath
+        if ($LASTEXITCODE -eq 0) {
+            docker cp "${ContainerName}:${ContainerTempFile}" $BackupFilePath 2>> $LogFilePath
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $BackupFilePath) -and ((Get-Item $BackupFilePath).Length -gt 0)) {
+                $Success = $true
+            }
+        }
+    } finally {
+        docker exec $ContainerName rm -f $ContainerTempFile 2>$null | Out-Null
     }
 } else {
     Log-Message "Contenedor Docker no encontrado. Intentando con pg_dump local..." "Yellow"

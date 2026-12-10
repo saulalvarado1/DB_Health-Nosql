@@ -5,6 +5,10 @@ on:
     paths:
       - "terraform/**"
       - ".github/workflows/terraform.yml"
+  pull_request:
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
   workflow_dispatch:
 
 permissions:
@@ -48,11 +52,11 @@ jobs:
           echo "### 💰 Monthly Cost Analysis (AWS vs Datadog)" >> $GITHUB_STEP_SUMMARY
           echo "| Infrastructure Component | AWS Free Tier | Recommended Production | Managed RDS Option |" >> $GITHUB_STEP_SUMMARY
           echo "| :--- | :---: | :---: | :---: |" >> $GITHUB_STEP_SUMMARY
-          echo "| **EC2 Monolith (t4g.small)** | \$0.00 / mo | \$12.26 / mo | \$12.26 / mo |" >> $GITHUB_STEP_SUMMARY
-          echo "| **PostgreSQL Database** | \$0.00 (Local Docker) | \$0.00 (Local Docker) | \$14.60 (db.t4g.micro) |" >> $GITHUB_STEP_SUMMARY
-          echo "| **EBS Storage (20-30 GB gp3)** | \$0.00 (Included) | \$2.40 / mo | \$2.98 / mo |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Network & Data Transfer** | \$0.00 | \$0.77 / mo | \$0.00 |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Total Estimated Cloud Cost** | **\$0.00 / mes** | **\$20.43 / mes** | **\$29.84 / mes** |" >> $GITHUB_STEP_SUMMARY
+          echo "| **EC2 Monolith (t3.small)** | \$0.00 / mo | \$15.18 / mo | \$15.18 / mo |" >> $GITHUB_STEP_SUMMARY
+          echo "| **PostgreSQL Database** | \$0.00 (Local Docker) | \$0.00 (Local Docker) | \$14.60 (db.t3.micro) |" >> $GITHUB_STEP_SUMMARY
+          echo "| **EBS Storage (20 GB gp3)** | \$0.00 (Included) | \$1.60 / mo | \$1.60 / mo |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Network & Data Transfer** | \$0.00 | \$0.90 / mo | \$0.90 / mo |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Total Estimated Cloud Cost** | **\$0.00 / mes** | **\$17.68 / mes** | **\$32.28 / mes** |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "> 💡 **FinOps Audit:** Generating infrastructure through this self-hosted stack saves **>90%** compared to Datadog / NewRelic SaaS licenses (\$150 - \$300/mo)." >> $GITHUB_STEP_SUMMARY
 

@@ -114,13 +114,16 @@ resource "aws_security_group" "app_sg" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  # Acceso SSH administrativo
-  ingress {
-    description = "SSH para administracion"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = [var.allowed_ssh_cidr]
+  # Acceso SSH administrativo (solo si se configura un CIDR explicito)
+  dynamic "ingress" {
+    for_each = var.allowed_ssh_cidr != "" ? [var.allowed_ssh_cidr] : []
+    content {
+      description = "SSH para administracion"
+      from_port   = 22
+      to_port     = 22
+      protocol    = "tcp"
+      cidr_blocks = [ingress.value]
+    }
   }
 
   # Salida libre a internet para descargas y telemetria
@@ -193,6 +196,12 @@ resource "aws_instance" "db_health_server" {
     }
   }
 
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
+
   user_data = <<-EOF
               #!/bin/bash
               set -e
@@ -221,6 +230,7 @@ resource "aws_instance" "db_health_server" {
               git clone https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-3.git .
 
               # 4. Creacion del archivo de variables de entorno de produccion
+              umask 077
               cat << 'ENVFILE' > .env.deploy
               ENVIRONMENT=production
               APP_BIND_ADDRESS=0.0.0.0
@@ -230,9 +240,12 @@ resource "aws_instance" "db_health_server" {
               POSTGRES_PASSWORD=${random_password.postgres_password.result}
               DATABASE_URL=postgresql+psycopg://db_health_app:${random_password.postgres_password.result}@postgres:5432/db_health_monitor
               JWT_SECRET_KEY=${random_password.jwt_secret.result}
-              CREDENTIALS_ENCRYPTION_KEY=${random_id.fernet_key.b64_std}
+              CREDENTIALS_ENCRYPTION_KEY=${replace(replace(random_id.fernet_key.b64_std, "+", "-"), "/", "_")}
+              ALLOW_PRIVATE_DB_HOSTS=false
+              ALLOW_SHARED_TELEGRAM_BOT=false
               LOG_LEVEL=INFO
               ENVFILE
+              chmod 600 .env.deploy
 
               # 5. Despliegue reproducible con Docker Compose
               docker compose --env-file .env.deploy up --build -d

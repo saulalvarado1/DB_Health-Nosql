@@ -47,9 +47,9 @@ variable "key_name" {
 }
 
 variable "allowed_ssh_cidr" {
-  description = "Direccion IP o rango CIDR autorizado para conexion SSH (ej: tu IP publica x.x.x.x/32)"
+  description = "Direccion IP o rango CIDR autorizado para conexion SSH (ej: tu IP publica x.x.x.x/32; vacio deshabilita SSH)"
   type        = string
-  default     = "0.0.0.0/0"
+  default     = ""
 }
 
 variable "app_port" {

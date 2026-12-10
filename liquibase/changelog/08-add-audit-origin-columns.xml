@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="08-add-audit-origin-columns" author="group-3">
+        <comment>Agrega metadatos de origen y resultado en audit_logs (paridad con Alembic 0009)</comment>
+        <addColumn tableName="audit_logs">
+            <column name="client_ip" type="VARCHAR(45)"/>
+            <column name="channel" type="VARCHAR(16)"/>
+            <column name="browser" type="VARCHAR(24)"/>
+            <column name="device" type="VARCHAR(24)"/>
+            <column name="result" type="VARCHAR(16)"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="audit_logs" columnName="result"/>
+            <dropColumn tableName="audit_logs" columnName="device"/>
+            <dropColumn tableName="audit_logs" columnName="browser"/>
+            <dropColumn tableName="audit_logs" columnName="channel"/>
+            <dropColumn tableName="audit_logs" columnName="client_ip"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

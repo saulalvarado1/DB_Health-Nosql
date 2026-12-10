@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="06-add-github-issues-columns" author="group-3">
+        <comment>Agrega configuración de GitHub Issues en monitored_databases (paridad con Alembic 0007)</comment>
+        <addColumn tableName="monitored_databases">
+            <column name="github_issues_enabled" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="github_repository" type="VARCHAR(200)"/>
+            <column name="github_token_encrypted" type="TEXT"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="monitored_databases" columnName="github_token_encrypted"/>
+            <dropColumn tableName="monitored_databases" columnName="github_repository"/>
+            <dropColumn tableName="monitored_databases" columnName="github_issues_enabled"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

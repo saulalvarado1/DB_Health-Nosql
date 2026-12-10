@@ -55,6 +55,8 @@ services:
       - backend
 
   api:
+    environment:
+      ALLOW_PRIVATE_DB_HOSTS: "true"
     depends_on:
       redis-e2e:
         condition: service_healthy
@@ -62,6 +64,8 @@ services:
         condition: service_healthy
 
   worker:
+    environment:
+      ALLOW_PRIVATE_DB_HOSTS: "true"
     depends_on:
       redis-e2e:
         condition: service_healthy

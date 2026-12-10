@@ -21,3 +21,10 @@ backups/storage/*.dump
 backups/storage/*.sha256
 backups/logs/*.log
 *.zip
+*.vsix
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+*.tfvars.json
+crash.log

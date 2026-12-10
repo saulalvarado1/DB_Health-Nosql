@@ -18,8 +18,8 @@ disk_size_gb       = 20
 # Nombre de tu Key Pair en AWS (ejemplo: "mi-clave-aws" para acceder por SSH)
 key_name           = ""
 
-# Restriccion de IP para administracion SSH (opcional, ej: "190.237.10.25/32")
-allowed_ssh_cidr   = "0.0.0.0/0"
+# Restriccion de IP para administracion SSH (dejar vacio para mantener el puerto 22 cerrado)
+allowed_ssh_cidr = "203.0.113.10/32"
 
 # Puerto web de la aplicacion
 app_port           = 8080

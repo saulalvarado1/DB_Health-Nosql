@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Script de restauración y prueba de recuperación ante desastres (Disaster Recovery).
 .DESCRIPTION
@@ -56,7 +56,11 @@ Write-Host "Base de datos destino: $DbName" -ForegroundColor Yellow
 
 # 2. Verificación de Integridad con SHA-256
 $HashFilePath = "${BackupFilePath}.sha256"
-if (Test-Path $HashFilePath -and !$SkipHashCheck) {
+if (!$SkipHashCheck) {
+    if (!(Test-Path $HashFilePath)) {
+        Write-Host "ERROR CRITICO: No se encontro el archivo de verificacion $HashFilePath. Usa -SkipHashCheck solo si confias en el origen." -ForegroundColor Red
+        exit 1
+    }
     Write-Host "Verificando integridad criptografica SHA-256..." -ForegroundColor Cyan
     $ExpectedHash = (Get-Content $HashFilePath).Split(" ")[0].Trim().ToUpper()
     $ActualHash = (Get-FileHash -Path $BackupFilePath -Algorithm SHA256).Hash.ToUpper()
@@ -82,13 +86,27 @@ Write-Host "Iniciando proceso de restauracion con pg_restore..." -ForegroundColo
 
 if (![string]::IsNullOrWhiteSpace($ContainerName)) {
     Write-Host "Restaurando en contenedor Docker: $ContainerName" -ForegroundColor Green
-    # Copiar archivo temporalmente o montar stream
-    docker cp $BackupFilePath "${ContainerName}:/tmp/restore_target.dump"
-    docker exec $ContainerName pg_restore -U $DbUser -d $DbName --clean --if-exists --no-owner /tmp/restore_target.dump
-    docker exec $ContainerName rm -f /tmp/restore_target.dump
+    try {
+        docker cp $BackupFilePath "${ContainerName}:/tmp/restore_target.dump"
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "ERROR: No fue posible copiar el respaldo al contenedor." -ForegroundColor Red
+            exit 1
+        }
+        docker exec $ContainerName pg_restore -U $DbUser -d $DbName --clean --if-exists --no-owner /tmp/restore_target.dump
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "ERROR: pg_restore finalizo con codigo $LASTEXITCODE." -ForegroundColor Red
+            exit 1
+        }
+    } finally {
+        docker exec $ContainerName rm -f /tmp/restore_target.dump 2>$null | Out-Null
+    }
 } else {
     Write-Host "Restaurando localmente con pg_restore..." -ForegroundColor Yellow
     pg_restore -U $DbUser -d $DbName --clean --if-exists --no-owner $BackupFilePath
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERROR: pg_restore finalizo con codigo $LASTEXITCODE." -ForegroundColor Red
+        exit 1
+    }
 }
 
 Write-Host "RESTAURACION COMPLETADA EXITOSAMENTE." -ForegroundColor Green

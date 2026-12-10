@@ -100,9 +100,26 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+  vscode-extension-tests:
+    name: VS Code Extension Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run VS Code extension unit tests
+        working-directory: vscode-extension
+        run: npm test
+
   docker-build-verification:
     name: Verify Docker Container Builds
-    needs: [backend-test-and-lint, frontend-test-and-lint]
+    needs: [backend-test-and-lint, frontend-test-and-lint, vscode-extension-tests]
     runs-on: ubuntu-latest
 
     steps:

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="07-add-admin-role-and-audit-logs" author="group-3">
+        <comment>Agrega rol administrador en users y tabla audit_logs con índices (paridad con Alembic 0008)</comment>
+        <addColumn tableName="users">
+            <column name="is_admin" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+
+        <createTable tableName="audit_logs">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="actor_user_id" type="UUID"/>
+            <column name="action" type="VARCHAR(80)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="resource_type" type="VARCHAR(80)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="resource_id" type="VARCHAR(120)"/>
+            <column name="details" type="JSON"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <addForeignKeyConstraint
+            baseTableName="audit_logs"
+            baseColumnNames="actor_user_id"
+            constraintName="fk_audit_logs_actor_user_id"
+            referencedTableName="users"
+            referencedColumnNames="id"
+            onDelete="SET NULL"/>
+
+        <createIndex tableName="audit_logs" indexName="ix_audit_logs_actor_user_id">
+            <column name="actor_user_id"/>
+        </createIndex>
+        <createIndex tableName="audit_logs" indexName="ix_audit_logs_action">
+            <column name="action"/>
+        </createIndex>
+        <createIndex tableName="audit_logs" indexName="ix_audit_logs_created_at">
+            <column name="created_at"/>
+        </createIndex>
+
+        <rollback>
+            <dropIndex tableName="audit_logs" indexName="ix_audit_logs_created_at"/>
+            <dropIndex tableName="audit_logs" indexName="ix_audit_logs_action"/>
+            <dropIndex tableName="audit_logs" indexName="ix_audit_logs_actor_user_id"/>
+            <dropTable tableName="audit_logs"/>
+            <dropColumn tableName="users" columnName="is_admin"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
