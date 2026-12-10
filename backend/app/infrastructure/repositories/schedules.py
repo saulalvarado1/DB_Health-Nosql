@@ -54,7 +54,13 @@ class MonitoringScheduleRepository:
     ) -> MonitoringSchedule | None:
         statement = (
             select(MonitoringSchedule)
-            .options(joinedload(MonitoringSchedule.monitored_database))
+            # El dueño se carga junto con la base: las notificaciones deciden si se permite
+            # el token global según owner.is_admin y no disparan cargas diferidas.
+            .options(
+                joinedload(MonitoringSchedule.monitored_database).joinedload(
+                    MonitoredDatabase.owner
+                )
+            )
             .where(
                 MonitoringSchedule.id == schedule_id,
                 MonitoringSchedule.lease_owner == worker_id,
