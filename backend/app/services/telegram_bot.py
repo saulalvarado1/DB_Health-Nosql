@@ -85,7 +85,7 @@ class TelegramBotListener:
         directly_authorized = [
             d for d in all_dbs if self._is_database_authorized_for_chat(d, str_chat_id)
         ]
-        if not directly_authorized or not self._is_global_bot:
+        if not directly_authorized:
             return directly_authorized
 
         authorized_owner_ids = {
