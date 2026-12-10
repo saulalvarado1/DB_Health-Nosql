@@ -420,3 +420,28 @@ def test_telegram_cmd_status_shows_all_owned_dbs_even_when_token_stored_on_one_d
     message_text = mock_send.call_args[0][1]
     assert "ejemplo redis" in message_text
     assert "prueba mongo" in message_text
+
+
+def test_telegram_record_command_resolves_linked_owner_user_id() -> None:
+    listener = TelegramBotListener(bot_token="global_token", is_global_bot=True)
+    owner_id = uuid4()
+
+    db = MagicMock(spec=MonitoredDatabase)
+    db.id = uuid4()
+    db.owner_id = owner_id
+    db.telegram_notifications_enabled = True
+    db.telegram_chat_id = "1883088968"
+    db.telegram_bot_token_encrypted = None
+
+    mock_session = MagicMock()
+    mock_session.__enter__.return_value = mock_session
+    mock_session.query.return_value.filter.return_value.all.return_value = [db]
+    listener._session_factory = MagicMock(return_value=mock_session)
+
+    listener._record_command("status", 1883088968)
+
+    mock_session.add.assert_called_once()
+    audit_entry = mock_session.add.call_args[0][0]
+    assert audit_entry.actor_user_id == owner_id
+    assert audit_entry.action == "telegram.command"
+    assert audit_entry.resource_id == "status"

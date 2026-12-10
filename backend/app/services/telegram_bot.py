@@ -191,12 +191,31 @@ class TelegramBotListener:
         except Exception as err:  # noqa: BLE001
             logger.warning("Fallo al responder callback query en Telegram: %s", err)
 
-    def _record_command(self, name: str) -> None:
+    def _resolve_actor_user_id(self, session: Session, chat_id: int | str | None) -> UUID | None:
+        if chat_id is None:
+            return None
+        try:
+            authorized = self._get_authorized_databases_for_chat(session, str(chat_id).strip())
+        except Exception:  # noqa: BLE001
+            return None
+        owner_ids = {
+            db.owner_id for db in authorized if isinstance(getattr(db, "owner_id", None), UUID)
+        }
+        return next(iter(owner_ids)) if len(owner_ids) == 1 else None
+
+    def _record_command(self, name: str, chat_id: int | str | None = None) -> None:
         with self._session_factory() as session:
             session.info["audit_origin"] = {"channel": "telegram"}
             try:
-                record_audit(session, actor_user_id=None, action="telegram.command",
-                             resource_type="command", resource_id=name, result="received")
+                actor_user_id = self._resolve_actor_user_id(session, chat_id)
+                record_audit(
+                    session,
+                    actor_user_id=actor_user_id,
+                    action="telegram.command",
+                    resource_type="command",
+                    resource_id=name,
+                    result="received",
+                )
                 session.commit()
             except SQLAlchemyError:
                 logger.warning("No se pudo registrar el comando de Telegram.")
@@ -211,16 +230,16 @@ class TelegramBotListener:
         command = text.split()[0].lower()
 
         if command in {"/start", "/help", "ayuda"}:
-            self._record_command("help")
+            self._record_command("help", chat_id)
             self._cmd_help(chat_id)
         elif command in {"/status", "/estado", "estado"}:
-            self._record_command("status")
+            self._record_command("status", chat_id)
             self._cmd_status(chat_id)
         elif command in {"/alerts", "/alertas", "alertas"}:
-            self._record_command("alerts")
+            self._record_command("alerts", chat_id)
             self._cmd_alerts(chat_id)
         elif command in {"/ping", "ping"}:
-            self._record_command("ping")
+            self._record_command("ping", chat_id)
             self._cmd_ping(chat_id)
         else:
             self._send_response(
@@ -455,9 +474,9 @@ class TelegramBotListener:
             return
 
         if data in {"cmd:status", "cmd:alerts"}:
-            self._record_command(data[4:])
+            self._record_command(data[4:], chat_id)
         elif data.startswith(("status:", "ack:")):
-            self._record_command(data.split(":", 1)[0])
+            self._record_command(data.split(":", 1)[0], chat_id)
         if data == "cmd:status":
             self._answer_callback_query(query_id, "Consultando estado...")
             self._cmd_status(chat_id)
