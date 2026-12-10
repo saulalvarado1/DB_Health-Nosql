@@ -96,21 +96,20 @@ class MonitoringWorker:
                     "Falló una recolección programada para la programación %s.",
                     schedule_id,
                 )
-            finally:
-                try:
-                    schedules.complete(
-                        schedule,
-                        completed_at=self._now(),
-                        error_message=error_message,
-                        worker_id=self._worker_id,
-                    )
-                except Exception:  # noqa: BLE001 - A failed close must preserve the retry lease.
-                    session.rollback()
-                    logger.warning(
-                        "No fue posible registrar el cierre de una tarea programada; "
-                        "se reintentará al vencer la reserva."
-                    )
-                    return False
+            try:
+                schedules.complete(
+                    schedule,
+                    completed_at=self._now(),
+                    error_message=error_message,
+                    worker_id=self._worker_id,
+                )
+            except Exception:  # noqa: BLE001 - A failed close must preserve the retry lease.
+                session.rollback()
+                logger.warning(
+                    "No fue posible registrar el cierre de una tarea programada; "
+                    "se reintentará al vencer la reserva."
+                )
+                return False
             return error_message is None
 
 
