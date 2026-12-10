@@ -12,6 +12,7 @@ from uuid import UUID
 
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
 from app.core.secrets import CredentialsCipher
@@ -71,6 +72,44 @@ class TelegramBotListener:
             return bool(decrypted) and hmac.compare_digest(decrypted, self._bot_token)
 
         return self._is_global_bot
+
+    def _get_authorized_databases_for_chat(
+        self, session: Session, str_chat_id: str
+    ) -> list[MonitoredDatabase]:
+        """Devuelve las instancias vinculadas al chat y, en el bot global, las del mismo dueño."""
+        all_dbs = (
+            session.query(MonitoredDatabase)
+            .filter(MonitoredDatabase.id.isnot(None))
+            .all()
+        )
+        directly_authorized = [
+            d for d in all_dbs if self._is_database_authorized_for_chat(d, str_chat_id)
+        ]
+        if not directly_authorized or not self._is_global_bot:
+            return directly_authorized
+
+        authorized_owner_ids = {
+            d.owner_id for d in directly_authorized if getattr(d, "owner_id", None) is not None
+        }
+        if not authorized_owner_ids:
+            return directly_authorized
+
+        directly_authorized_ids = {d.id for d in directly_authorized}
+        result = list(directly_authorized)
+        for db in all_dbs:
+            if db.id in directly_authorized_ids:
+                continue
+            if getattr(db, "owner_id", None) not in authorized_owner_ids:
+                continue
+            has_other_chat = bool(
+                db.telegram_chat_id and str(db.telegram_chat_id).strip() != str_chat_id
+            )
+            has_custom_token = isinstance(db.telegram_bot_token_encrypted, str) and bool(
+                db.telegram_bot_token_encrypted.strip()
+            )
+            if not has_other_chat and not has_custom_token:
+                result.append(db)
+        return result
 
     def start_background(self) -> None:
         """Inicia el escucha interactivo en un hilo en segundo plano."""
@@ -225,17 +264,7 @@ class TelegramBotListener:
     def _cmd_status(self, chat_id: int | str) -> None:
         with self._session_factory() as session:
             str_chat_id = str(chat_id).strip()
-            dbs = (
-                session.query(MonitoredDatabase)
-                .filter(
-                    MonitoredDatabase.telegram_notifications_enabled.is_(True),
-                )
-                .all()
-            )
-
-            user_dbs = [
-                d for d in dbs if self._is_database_authorized_for_chat(d, str_chat_id)
-            ]
+            user_dbs = self._get_authorized_databases_for_chat(session, str_chat_id)
 
             if not user_dbs:
                 self._send_response(
@@ -304,17 +333,7 @@ class TelegramBotListener:
     def _cmd_alerts(self, chat_id: int | str) -> None:
         with self._session_factory() as session:
             str_chat_id = str(chat_id).strip()
-            dbs = (
-                session.query(MonitoredDatabase)
-                .filter(
-                    MonitoredDatabase.telegram_notifications_enabled.is_(True),
-                )
-                .all()
-            )
-
-            user_dbs = [
-                d for d in dbs if self._is_database_authorized_for_chat(d, str_chat_id)
-            ]
+            user_dbs = self._get_authorized_databases_for_chat(session, str_chat_id)
 
             if not user_dbs:
                 self._send_response(

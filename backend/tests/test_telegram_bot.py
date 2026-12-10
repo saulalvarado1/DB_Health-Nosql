@@ -309,3 +309,64 @@ def test_telegram_cmd_status_shows_paused_database_from_web() -> None:
     message_text = mock_send.call_args[0][1]
     assert "Mongo Pausada" in message_text
     assert "Pausada" in message_text
+
+
+def test_telegram_cmd_status_shows_all_databases_of_linked_owner_only() -> None:
+    listener = TelegramBotListener(bot_token="global_token", is_global_bot=True)
+    mock_send = MagicMock()
+    listener._send_response = mock_send  # type: ignore[method-assign]
+
+    owner_a = uuid4()
+    owner_b = uuid4()
+
+    db_linked = MagicMock(spec=MonitoredDatabase)
+    db_linked.id = uuid4()
+    db_linked.owner_id = owner_a
+    db_linked.name = "ejemplo redis"
+    db_linked.engine_id = "redis"
+    db_linked.is_enabled = True
+    db_linked.telegram_notifications_enabled = True
+    db_linked.telegram_chat_id = "1883088968"
+    db_linked.telegram_bot_token_encrypted = None
+
+    db_unlinked_same_owner = MagicMock(spec=MonitoredDatabase)
+    db_unlinked_same_owner.id = uuid4()
+    db_unlinked_same_owner.owner_id = owner_a
+    db_unlinked_same_owner.name = "prueba mongo"
+    db_unlinked_same_owner.engine_id = "mongodb"
+    db_unlinked_same_owner.is_enabled = True
+    db_unlinked_same_owner.telegram_notifications_enabled = False
+    db_unlinked_same_owner.telegram_chat_id = None
+    db_unlinked_same_owner.telegram_bot_token_encrypted = None
+
+    db_other_owner = MagicMock(spec=MonitoredDatabase)
+    db_other_owner.id = uuid4()
+    db_other_owner.owner_id = owner_b
+    db_other_owner.name = "mongo ajeno"
+    db_other_owner.engine_id = "mongodb"
+    db_other_owner.is_enabled = True
+    db_other_owner.telegram_notifications_enabled = False
+    db_other_owner.telegram_chat_id = None
+    db_other_owner.telegram_bot_token_encrypted = None
+
+    mock_session = MagicMock()
+    mock_session.__enter__.return_value = mock_session
+
+    db_query = MagicMock()
+    db_query.filter.return_value.all.return_value = [
+        db_linked,
+        db_unlinked_same_owner,
+        db_other_owner,
+    ]
+    sample_query = MagicMock()
+    sample_query.filter.return_value.order_by.return_value.first.return_value = None
+    mock_session.query.side_effect = [db_query, sample_query, sample_query]
+    listener._session_factory = MagicMock(return_value=mock_session)
+
+    listener._cmd_status(1883088968)
+
+    mock_send.assert_called_once()
+    message_text = mock_send.call_args[0][1]
+    assert "ejemplo redis" in message_text
+    assert "prueba mongo" in message_text
+    assert "mongo ajeno" not in message_text
