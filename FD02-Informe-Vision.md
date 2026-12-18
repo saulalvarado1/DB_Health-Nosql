@@ -45,7 +45,7 @@ Definir el propósito, posicionamiento, perfiles de usuarios, alcance, restricci
 - Historial inmutable con gráficos de tendencia, filtros temporales (`1h`, `6h`, `24h`, `7d`, `all`) y exportación en CSV/JSON.
 - Gestión de alertas con deduplicación activa y notificaciones bidireccionales por **Telegram Bot** + creación automática de incidentes en **GitHub Issues**.
 - Extensión oficial de **Visual Studio Code** (`db-health-monitor-nosql v1.3.0`) con barra de estado, árbol lateral, gráfica de tendencia, participante `@dbhealth` para Copilot y **Agent Skill** (`.vscode/skills/dbhealth.md`).
-- Auditoría global de accesos y actividad administrativa (`AdminActivityPage`).
+- Dashboard de utilización del producto y auditoría global de accesos (`AdminActivityPage` en `/admin/activity`): usuarios activos, pantallas más visitadas, actividad por cuenta, canales (`web`, `vscode`, `telegram`, `api`) y reconstrucción de actividad previa.
 
 **Exclusiones explícitas de V1.0:**
 - No monitorea motores SQL relacionales (PostgreSQL se usa exclusivamente como persistencia interna de la plataforma).
@@ -63,7 +63,7 @@ Definir el propósito, posicionamiento, perfiles de usuarios, alcance, restricci
 | **Instalación en servidor cliente** | Requiere agente residente | Requiere exporters por motor | **100 % Agentless (solo URI read-only)** |
 | **Diagnóstico inmediato** | Dashboards complejos | Requiere PromQL y alertas manuales | **Health Score determinista 0–100 en 3 s** |
 | **Integración IDE / ChatOps** | Limitada o de pago extra | Externa (Alertmanager) | **Extensión VS Code + `@dbhealth` + Telegram + GitHub Issues** |
-| **Costo mensual estimado** | US\$ 150 – 300+ / mes | Infraestructura + mantenimiento | **~US\$ 6 – 18 / mes (autoalojable)** |
+| **Costo mensual estimado** | US\$ 150 – 300+ / mes | Infraestructura + mantenimiento | **~US\$ 6 – 20.43 / mes (autoalojable)** |
 
 ### 2.2 Declaración del Problema
 

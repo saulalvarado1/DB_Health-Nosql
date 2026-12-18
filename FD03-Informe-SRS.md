@@ -78,7 +78,7 @@ Este documento especifica de forma verificable los **Requerimientos Funcionales 
 | **RNF-04** | **Concurrencia y escalabilidad del worker** | Reserva atómica con `SELECT ... FOR UPDATE OF monitoring_schedules SKIP LOCKED`, validación de `lease_owner` y commits previos a I/O externo. |
 | **RNF-05** | **Integridad de datos (3FN)** | Esquema PostgreSQL de 13 tablas en 3FN gestionado por migraciones versionadas (Alembic + Liquibase). |
 | **RNF-06** | **Recuperación ante desastres (DRP)** | Respaldos automáticos `pg_dump -Fc` con verificación SHA-256, retención de 7 días y RTO verificado **< 5 segundos**. |
-| **RNF-07** | **Mantenibilidad y calidad de código** | Estándar de programación documentado ([docs/coding-standards.md](docs/coding-standards.md)), Ruff + ESLint + TypeScript estricto con 0 errores y **157 pruebas automatizadas** en CI. |
+| **RNF-07** | **Mantenibilidad y calidad de código** | Estándar de programación documentado ([docs/coding-standards.md](docs/coding-standards.md)), Ruff + ESLint + TypeScript estricto con 0 errores y **164 pruebas automatizadas** en CI. |
 | **RNF-08** | **Usabilidad y respuesta** | SPA responsiva (desktop y móvil), auto-actualización consciente de visibilidad de pestaña y timeouts HTTP acotados (15 s frontend / 5 s conectores). |
 
 *(Detalle ampliado en [docs/non-functional-requirements.md](docs/non-functional-requirements.md)).*

@@ -107,11 +107,11 @@ Sin embargo, los equipos pequeños, startups y entornos académicos enfrentan **
 ### 4.1 Factibilidad Técnica
 El proyecto es plenamente factible técnicamente:
 - Utiliza protocolos nativos oficiales de solo lectura (`serverStatus`/`ping` en MongoDB; `INFO`/`PING`/`SLOWLOG` en Redis) sin instalar software en los servidores monitoreados.
-- La arquitectura de **Monolito Modular** separa rutas, servicios, repositorios y conectores, permitiendo mantener 157 pruebas automatizadas con tiempos de ejecución inferiores a 30 segundos.
+- La arquitectura de **Monolito Modular** separa rutas, servicios, repositorios y conectores, permitiendo mantener **164 pruebas automatizadas** con tiempos de ejecución inferiores a 30 segundos.
 - Todos los componentes están contenerizados con imágenes multi-stage no-root y despliegue reproducible vía Docker Compose y Terraform.
 
 ### 4.2 Factibilidad Económica
-Al emplear exclusivamente software de código abierto (licencias MIT/BSD/PSF/PostgreSQL) y un VPS económico (o AWS EC2 `t3.small`), el costo operativo en la nube es **~US\$ 6 a US\$ 17.68/mes** (ver detalle en [`terraform/COSTOS_ESTIMACION.md`](terraform/COSTOS_ESTIMACION.md)), logrando un ahorro superior al **90 %** frente a soluciones SaaS comerciales.
+Al emplear exclusivamente software de código abierto (licencias MIT/BSD/PSF/PostgreSQL) y un VPS económico (o AWS EC2 `t3.small`), el costo operativo en la nube es **~US\$ 6 a US\$ 20.43/mes** (ver detalle en [`terraform/COSTOS_ESTIMACION.md`](terraform/COSTOS_ESTIMACION.md)), logrando un ahorro superior al **85–90 %** frente a soluciones SaaS comerciales.
 
 | Categoría de Costo Referencial (12 semanas) | Detalle | Costo Estimado (S/) |
 | :--- | :--- | :---: |

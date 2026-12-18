@@ -3,7 +3,7 @@
 **Institución:** Universidad Privada de Tacna (UPT) — Facultad de Ingeniería (EPIS)  
 **Curso:** SI-783 Base de Datos II  
 **Grupo:** Grupo 3  
-**Motor de Persistencia:** PostgreSQL 18 en producción; el workflow de CI de backups usa PostgreSQL 16 (Relacional en 3FN)  
+**Motor de Persistencia:** PostgreSQL 18 (en producción y en el pipeline automatizado `backup.yml`, Relacional en 3FN)  
 **Alcance:** Respaldos automáticos, políticas de retención, integridad criptográfica y prueba de restauración.  
 
 ---
@@ -69,7 +69,7 @@ Para evitar que el disco duro se llene con volcados acumulados, el script evalú
 [2026-10-04 02:00:02] Contenedor PostgreSQL detectado: si783-2026-ii-si783-2026-ii-proyecto-group-3-postgres-1
 [2026-10-04 02:00:02] Ejecutando pg_dump en contenedor Docker...
 [2026-10-04 02:00:05] Respaldo generado exitosamente (148.62 KB).
-[2026-10-04 02:00:05] Checksum SHA-256 calculado: E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855
+[2026-10-04 02:00:05] Checksum SHA-256 calculado: 8F434346648F6B96DF89DDA901C5176B10A6D83961DD3C1AC88B59B2DC327AA4
 [2026-10-04 02:00:05] Verificando politica de retencion (7 dias)...
 [2026-10-04 02:00:05] No hay respaldos antiguos que superen la retencion.
 [2026-10-04 02:00:05] OPERACION COMPLETADA EXITOSAMENTE.

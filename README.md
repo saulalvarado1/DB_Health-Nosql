@@ -36,7 +36,30 @@
 2. **Score de Salud Determinista (0 a 100):** Consolida 47 métricas técnicas en un indicador de salud comprensible en 3 segundos (`Saludable: 80-100`, `Advertencia: 50-79`, `Crítico: 0-49`), con explicaciones legibles de causas de penalización.
 3. **Alertamiento Proactivo vía Telegram Bot:** Envía notificaciones instantáneas push a los dispositivos móviles de guardia ante caídas de conexión o violación de umbrales, con control inteligente de duplicados.
 4. **Seguridad Zero-Trust:** Cifrado simétrico en reposo con **AES-128 Fernet** para cadenas de conexión, hasheo de contraseñas de usuarios con **Argon2id** y autenticación stateless con **JWT**.
-5. **Panel de Administración y Auditoría:** Bitácora global de accesos y acciones (IP, canal, navegador y dispositivo), resumen de uso por período, historial por cuenta y una vista de **Actividad previa** que reconstruye, a partir de fechas ya guardadas, el uso anterior a la puesta en marcha de la bitácora.
+5. **Dashboard de Utilización del Producto y Auditoría Global:** Panel en vivo (`/admin/activity` — *Actividad global*) con resumen de adopción y uso por período (usuarios distintos autenticados, intentos fallidos, ranking de pantallas más visitadas), métricas por cuenta, bitácora multicanal (`Web`, `VS Code`, `Telegram`, `API`) con IP/navegador/dispositivo y vista de **Actividad previa** reconstruida.
+
+---
+
+## 📌 Problemática Detallada con Fuentes y Objetivos Medibles
+
+### Planteamiento del Problema Sustentado
+Según el ranking de **DB-Engines (2026)** y la **Stack Overflow Developer Survey**, **MongoDB** y **Redis** figuran entre los 6 motores de bases de datos más utilizados en producción. Sin embargo, los equipos de desarrollo, startups y entornos académicos enfrentan tres brechas críticas documentadas:
+
+1. **Degradación silenciosa y detección reactiva (*MTTD elevado*):** La documentación técnica oficial de **MongoDB (`serverStatus`, WiredTiger cache y saturación de conexiones)** y de **Redis (`INFO`, `maxmemory`, `evicted_keys`, `mem_fragmentation_ratio` y `SLOWLOG`)** advierte que el agotamiento de memoria, la fragmentación o los comandos bloqueantes degradan progresivamente la latencia antes de la caída total.
+2. **Barrera económica e intrusión de agentes:** Suites SaaS comerciales como **Datadog Database Monitoring** o **New Relic** superan los **US\$ 150–300+/mes** y exigen agentes residentes con privilegios en el host, inviables en capas gestionadas (*MongoDB Atlas M0*, *Redis Cloud*) o presupuestos acotados.
+3. **Alertamiento desconectado del flujo diario:** Como establece la ingeniería **Google SRE (Beyer et al., 2016)**, un panel pasivo que nadie observa permanentemente no reduce el tiempo de respuesta; el diagnóstico debe integrarse directamente en mensajería móvil, gestión de tickets y el IDE del desarrollador.
+
+### Objetivos de Investigación y Solución Medibles
+
+| Código | Tipo | Objetivo | Meta e Indicador Verificado |
+| :---: | :---: | :--- | :--- |
+| **OE-01** | Investigación | Modelar un índice determinista de salud NoSQL sobre telemetría nativa de solo lectura. | **47 métricas normalizadas** (20 MongoDB + 27 Redis) evaluadas en un **Health Score `0–100`** explicable. |
+| **OE-02** | Base de Datos | Diseñar persistencia relacional en **PostgreSQL 18 en 3FN** con control de cambios y DRP. | **13 tablas en 3FN** (9 migraciones Alembic + 8 changelogs Liquibase), `FOR UPDATE SKIP LOCKED` y **RTO < 5 s** verificado con SHA-256. |
+| **OE-03** | Seguridad | Garantizar aislamiento multiusuario *Zero-Trust* sin modificar datos del cliente. | **100 %** credenciales Fernet, Argon2id, OAuth `aud`, defensa Anti-SSRF (`network_safety.py`) y **0 escrituras** en BD monitoreadas. |
+| **OE-04** | Integración | Integrar observabilidad activa en herramientas externas y en Visual Studio Code. | **4 integraciones en producción** (Telegram Bot bidireccional, GitHub Issues, Google OAuth 2.0, Extensión VS Code Marketplace + `@dbhealth` + Agent Skill). |
+| **OE-05** | Calidad y Uso | Automatizar infraestructura, CI/CD, documentación y medición de adopción del producto. | **164 pruebas automatizadas** en verde, 8 workflows GitHub Actions, despliegue vivo en `https://dbhealth.alvarado1.tech` y **Dashboard de utilización del producto**. |
+
+*(Sustento completo, análisis financiero VAN/TIR/B-C y referencias bibliográficas en **[FD01-Informe-Factibilidad.md](FD01-Informe-Factibilidad.md)**).*
 
 ---
 
@@ -206,13 +229,13 @@ erDiagram
 
 | Módulo / Directorio | Descripción y Propósito | Estado / Rúbrica |
 | :--- | :--- | :---: |
-| [`backend/`](backend/) | API REST en FastAPI, worker de fondo, auditoría administrativa y modelos de dominio. | ✅ Verificado (119 tests) |
+| [`backend/`](backend/) | API REST en FastAPI, worker de fondo, auditoría administrativa y modelos de dominio. | ✅ Verificado (126 tests) |
 | [`frontend/`](frontend/) | Interfaz gráfica SPA en React 19, TypeScript 5.9, Vitest y gráficos SVG. | ✅ Verificado (33 tests) |
-| [`terraform/`](terraform/) | Infraestructura como Código (IaC) en AWS y [Estimación de Costos](terraform/COSTOS_ESTIMACION.md). | ✅ Aprovisionable |
-| [`liquibase/`](liquibase/) | Control de versiones de la BD con 8 changelogs XML y [Reporte Técnico](liquibase/report/REPORTE_MIGRACIONES_LIQUIBASE.md). | ✅ Versionado |
-| [`backups/`](backups/) | Scripts automatizados de backup (`pg_dump`), verificación SHA-256 y [Plan DRP](backups/report/REPORTE_BACKUPS_Y_RECUPERACION.md). | Ensayo de restauración en CI |
-| [`.github/workflows/`](.github/workflows/) | Pipelines de CI (pruebas/linters), CD (`deploy.yml`), Terraform, Liquibase, Backups y GitHub Pages. | ✅ Automatizado |
-| [`docs/`](docs/) | Documentación técnica, modelo de datos, diccionario (13 tablas), estándar y auditorías en GitHub Pages. | ✅ Publicado |
+| [`terraform/`](terraform/) | Infraestructura como Código (IaC) en AWS, pruebas `terraform test` y [Reporte de Costos](terraform/COSTOS_ESTIMACION.md). | ✅ Tests + Costos en CI |
+| [`liquibase/`](liquibase/) | Control de versiones de la BD con 8 changelogs XML y [Reporte de Ejecuciones](liquibase/report/REPORTE_MIGRACIONES_LIQUIBASE.md). | ✅ Reporte CSV en CI |
+| [`backups/`](backups/) | Scripts automatizados de backup (`pg_dump -Fc`), verificación SHA-256 y [Reporte DRP](backups/report/REPORTE_BACKUPS_Y_RECUPERACION.md). | ✅ Ensayo DRP en CI |
+| [`.github/workflows/`](.github/workflows/) | 8 workflows: `ci.yml`, `terraform.yml`, `liquibase.yml`, `backup.yml`, `release.yml`, `deploy.yml`, `docs-automation.yml` y `pages.yml`. | ✅ 100 % Automatizado |
+| [`docs/`](docs/) | Documentación técnica (`98 clases / 131 métodos`), [Diccionario de Datos](docs/data-dictionary.md) y [Estándar de Programación](docs/coding-standards.md). | ✅ GitHub Pages |
 | [`vscode-extension/`](vscode-extension/) | Extensión oficial de VS Code `v1.3.0` (`@dbhealth` Copilot + Webview) y [Agent Skill](.vscode/skills/dbhealth.md). | ✅ Verificado (5 tests) |
 
 ---
@@ -233,6 +256,15 @@ Para dar cumplimiento estricto y sobresaliente al **Reto de Integraciones** de l
    * **Agent Skill (`.vscode/skills/dbhealth.md`):** Definición de contexto para agentes de IA (Copilot / Cursor / Antigravity) para diagnosticar bases de datos en lenguaje natural.
 
 ---
+
+## 📊 Dashboard de Utilización del Producto
+
+La plataforma incorpora un **Dashboard de Utilización del Producto** integrado en producción (`/admin/activity` — menú **Actividad global**, implementado en [`AdminActivityPage.tsx`](frontend/src/pages/AdminActivityPage.tsx) y [`AuditLogService`](backend/app/services/audit.py)) con cuatro vistas analíticas en tiempo real:
+
+1. **Resumen de Uso (`GET /api/v1/admin/usage-summary`):** Métricas agregadas por ventana temporal (`24h`, `7d`, `30d`, `all`) con conteo de **usuarios únicos que iniciaron sesión**, **intentos fallidos de acceso**, **total de visitas** y ranking ordenado de **pantallas más visitadas** (`Dashboard`, `Bases de datos`, `Detalle de instancia`, `Configuración`, `Alertas`, `Documentación`, `Actividad global`).
+2. **Adopción por Cuenta (`GET /api/v1/admin/accounts`):** Tabla de usuarios registrados con cantidad de bases monitoreadas, total de acciones auditadas, fecha del último acceso e inspección individual de actividad por usuario.
+3. **Bitácora Multicanal en Tiempo Real (`GET /api/v1/admin/audit-logs`):** Eventos filtrables por acción, correo, resultado y canal de consumo (**`Web`**, **`VS Code`**, **`Telegram`**, **`API`**), registrando IP observada, navegador y tipo de dispositivo.
+4. **Actividad Previa Reconstruida (`GET /api/v1/admin/legacy-activity`):** Reconstruye de forma transparente la adopción histórica previa a la activación de la bitácora (cuentas registradas, instancias agregadas, muestras recolectadas y alertas abiertas).
 
 ---
 
@@ -356,10 +388,10 @@ La publicación de Pages usa la rama `gh-pages` desde la raíz. El workflow gene
 
 13 tablas de la plataforma y 5 servicios en Compose (api, frontend, migrate, postgres, worker).
 
-- [Diccionario de columnas](docs/generated/dictionary.md)
-- [Diagramas de servicios y relaciones](docs/generated/diagrams.md)
-- [Presentación de la exposición en PDF](presentacion/DB-Health-Monitor-Presentacion.pdf)
-- [Presentación de integraciones en PowerPoint](Presentacion_DB_Health_Monitor_Integraciones.pptx)
+- [Diccionario de Datos Completo (13 tablas 3FN)](docs/data-dictionary.md)
+- [Especificación Técnica de Clases, Métodos y Propiedades](docs/technical-specification.md)
+- [Estándar de Programación](docs/coding-standards.md)
+- [Guion y Guía de Exposición del Proyecto](GUIA_EXPOSICION_PROYECTO.txt)
 
 <details><summary>Ver los cuatro diagramas generados</summary>
 

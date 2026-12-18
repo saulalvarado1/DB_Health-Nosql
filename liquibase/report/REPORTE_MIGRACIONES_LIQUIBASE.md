@@ -3,8 +3,8 @@
 **Institución:** Universidad Privada de Tacna (UPT) — Facultad de Ingeniería (EPIS)  
 **Curso:** SI-783 Base de Datos II  
 **Grupo:** Grupo 3  
-**Motor de Persistencia:** PostgreSQL 18 en producción; el workflow de CI de Liquibase usa PostgreSQL 16 (Relacional en Tercera Forma Normal - 3FN)  
-**Herramienta de Control de Cambios:** Liquibase Community v4.27  
+**Motor de Persistencia:** PostgreSQL 18 (en producción y en el pipeline `liquibase.yml`, normalizado en Tercera Forma Normal - 3FN)  
+**Herramienta de Control de Cambios:** Liquibase Community v4.29.2 (contenedor oficial `liquibase/liquibase:4.29.2`)  
 
 ---
 

@@ -29,7 +29,7 @@
 | Versión | Hecha por | Revisada por | Aprobada por | Fecha | Motivo |
 | :---: | :--- | :--- | :--- | :---: | :--- |
 | 1.0 | Grupo 3 (SAJAU) | Docente | Docente | 18/11/2026 | Primera versión consolidada |
-| 2.0 | Grupo 3 (SAJAU / ACER) | Grupo 3 | Docente | 10/12/2026 | Actualización final con 13 tablas 3FN, auditoría administrativa, endurecimiento de seguridad, VS Code v1.3.0 y 157 pruebas en verde |
+| 2.0 | Grupo 3 (SAJAU / ACER) | Grupo 3 | Docente | 18/12/2026 | Actualización final con 13 tablas 3FN, dashboard de utilización y auditoría, endurecimiento de seguridad, VS Code v1.3.0 y 164 pruebas en verde |
 
 ---
 
@@ -65,7 +65,7 @@ El sistema opera de forma **100 % agentless** y de **estricta solo lectura**, no
 | **Concurrencia sin duplicación** | Planificación segura multi-worker sin alertas repetidas. | `SELECT ... FOR UPDATE OF monitoring_schedules SKIP LOCKED`, validación `lease_owner` e índice único parcial de alertas activas. | ✅ Cumplido |
 | **Seguridad Zero-Trust** | 0 exposición de secretos, defensa SSRF/OAuth/XSS y 0 escrituras en BD cliente. | Argon2id, Fernet, OAuth `aud` estricto, bloqueo SSRF/`unix://`, CSP sin `'unsafe-inline'` en `script-src`, forensics redactado y aislamiento multi-bot. | ✅ Cumplido |
 | **Reto de integraciones + VS Code** | Integrar >= 3 herramientas externas y/o extensión VS Code + skill/agente. | **4 integraciones activas** (Telegram, GitHub Issues, Google OAuth 2.0, VS Code Marketplace v1.3.0) + `@dbhealth` Copilot + Agent Skill. | ✅ Cumplido |
-| **Calidad automatizada** | Cobertura automatizada de backend, frontend, extensión y E2E. | **157 pruebas unitarias/lógicas en verde** (119 backend + 33 frontend + 5 VS Code) + integración real + E2E Playwright. | ✅ Cumplido |
+| **Calidad automatizada** | Cobertura automatizada de backend, frontend, extensión y E2E. | **164 pruebas unitarias/lógicas en verde** (126 backend + 33 frontend + 5 VS Code) + integración real + E2E Playwright. | ✅ Cumplido |
 
 ---
 
@@ -130,11 +130,12 @@ El esquema relacional cumple estrictamente la **Tercera Forma Normal (3FN)** y s
 - **Infraestructura como Código (Terraform AWS):** [`terraform/main.tf`](terraform/main.tf) (VPC, subred, SG con SSH cerrado por defecto, EC2 `t3.small` con IMDSv2 obligatorio, EBS `gp3` cifrado y secretos autogenerados con Fernet URL-safe Base64).
 - **Pipelines Automatizados (`.github/workflows/`):**
   - `ci.yml`: Ruff + Alembic + Pytest (backend), ESLint + Vitest + Build (frontend), `npm test` (extensión VS Code) y verificación de Dockerfiles.
-  - `deploy.yml`: Despliegue continuo por SSH + Docker Compose con migraciones Alembic y verificación de `/api/v1/health/ready`.
-  - `terraform.yml`: Validación `terraform fmt` / `validate` y auditoría de costos.
-  - `liquibase.yml`: Validación de changelogs XML contra PostgreSQL.
-  - `backup.yml`: Respaldo diario `pg_dump -Fc`, verificación SHA-256 y prueba automática de restauración DRP (`TABLE_COUNT >= 12`).
-  - `pages.yml`: Generación y despliegue automático de manuales y diagramas Mermaid a GitHub Pages.
+  - `terraform.yml`: `terraform fmt`/`validate`, `terraform test` (2 escenarios superados) y reporte automático de costos mensuales (`report_plan.py` / `COSTOS_ESTIMACION.md`).
+  - `liquibase.yml`: Aplicación de 8 changelogs XML sobre PostgreSQL 18 y generación automática de reporte desde `DATABASECHANGELOG` (`changesets.csv`).
+  - `backup.yml`: Respaldo `pg_dump -Fc`, verificación criptográfica SHA-256, simulacro automático de restauración DRP (`recovery-drill.sh`) y reporte de ejecución.
+  - `release.yml` + `deploy.yml`: Publicación verificada de Release por tag `v*` encadenada mediante `workflow_call` al despliegue SSH en VPS con migraciones Alembic y verificación de `/api/v1/health/ready`.
+  - `docs-automation.yml`: Sincronización automática en `README.md` de los diagramas de Componentes, Despliegue, Clases, DER y resumen del Diccionario de Datos desde AST.
+  - `pages.yml`: Generación del detalle de cada clase, método y propiedad (`docs/technical-specification.md`) y despliegue automático a GitHub Pages.
 
 ---
 
@@ -142,12 +143,13 @@ El esquema relacional cumple estrictamente la **Tercera Forma Normal (3FN)** y s
 
 | Capa | Herramienta | Resultado Verificado | Estado |
 | :--- | :--- | :--- | :---: |
-| **Backend Unit, Security & Logic** | Pytest + Ruff | **114 passed** (0 errores Ruff) | ✅ 100 % |
+| **Backend Unit, Security & Logic** | Pytest + Ruff | **126 passed** (0 errores Ruff) | ✅ 100 % |
 | **Backend Integración Real** | Pytest + PostgreSQL / MongoDB / Redis | Pruebas de aislamiento multi-tenant y concurrencia `SKIP LOCKED` | ✅ Verificado |
-| **Frontend Lint, Unit & Build** | ESLint + Vitest + `tsc -b` + Vite | **32 passed** (9 archivos), 0 errores TS/ESLint, build OK | ✅ 100 % |
+| **Frontend Lint, Unit & Build** | ESLint + Vitest + `tsc -b` + Vite | **33 passed** (9 archivos), 0 errores TS/ESLint, build OK | ✅ 100 % |
 | **Extensión VS Code** | `node --test` (`npm test`) | **5 passed** (manifest, formatters, Copilot, serie histórica y XSS/CSP) | ✅ 100 % |
 | **Pruebas E2E** | Playwright + Docker (`compose.e2e.yaml`) | Flujo completo de registro, MongoDB/Redis reales, alertas y pausa/eliminación | ✅ Sincronizado |
-| **Backups & DRP** | `backup.ps1` / `restore.ps1` + CI | Sintaxis verificada + `docker cp` binario + validación SHA-256 | ✅ Verificado |
+| **Backups & DRP** | `backup.ps1` / `restore.ps1` + CI | Sintaxis verificada + `recovery-drill.sh` + validación SHA-256 | ✅ Verificado |
+| **Dashboard de Utilización del Producto** | `/admin/activity` (`AdminActivityPage.tsx`) | Resumen de usuarios activos, pantallas más visitadas, métricas por cuenta, canales (`web`, `vscode`, `telegram`, `api`) y actividad previa | ✅ Operativo |
 
 ---
 
@@ -163,7 +165,7 @@ El esquema relacional cumple estrictamente la **Tercera Forma Normal (3FN)** y s
 ### 10.1 Conclusiones
 1. Se implementó y desplegó en producción **DB Health Monitor V1.0**, cumpliendo todos los requerimientos funcionales, no funcionales, de seguridad, base de datos 3FN e integraciones de SI-783 Base de Datos II.
 2. El modelo de 13 tablas en PostgreSQL junto con `SKIP LOCKED`, deduplicación parcial de alertas y auditoría global garantiza consistencia transaccional y trazabilidad completa.
-3. El endurecimiento de seguridad (OAuth `aud`, defensa SSRF/`unix://`, aislamiento multi-tenant en GitHub/Telegram, sanitización forense y CSP estricta) y las **157 pruebas automatizadas** en verde respaldan su operación confiable.
+3. El endurecimiento de seguridad (OAuth `aud`, defensa SSRF/`unix://`, aislamiento multi-tenant en GitHub/Telegram, sanitización forense y CSP estricta) y las **164 pruebas automatizadas** en verde respaldan su operación confiable.
 
 ### 10.2 Recomendaciones
 1. Configurar la rotación periódica de `CREDENTIALS_ENCRYPTION_KEY` y almacenamiento externo (S3/object storage) para los respaldos diarios.
