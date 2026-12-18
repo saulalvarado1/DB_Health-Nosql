@@ -4,8 +4,8 @@
 **Curso:** SI-783 Base de Datos II (2026-II)  
 **Docente:** Mag. Ing. Patrick Josué Cuadros Quiroga  
 **Grupo:** Grupo 3 — Alvarado Urbano, Saúl José (2023078332) & Esteban Ramos, Ana Cecilia (2023078688)  
-**Motor de Persistencia:** PostgreSQL (Normalizado en Tercera Forma Normal — 3FN, 13 tablas)  
-**Migraciones Autorizadas:** Alembic `0001`–`0009` (`backend/migrations/versions/`)  
+**Motor de Persistencia:** PostgreSQL 18 (Normalizado en Tercera Forma Normal — 3FN, 13 tablas operativas)  
+**Migraciones Autorizadas:** Alembic `0001`–`0009` (`backend/migrations/versions/`) y Liquibase `01`–`08` (`liquibase/changelogs/`)  
 **Esquema:** `public`  
 
 ---
@@ -253,7 +253,7 @@ Instancias registradas por cada usuario para monitoreo continuo, con credenciale
 | `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de registro. |
 | `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de última modificación. |
 
-* **Restricciones / Índices:** `uq_monitored_database_owner_engine_name` (`UNIQUE (owner_id, engine_id, name)`), `ix_monitored_databases_owner_id`, `ix_monitored_databases_engine_id`.
+* **Restricciones / Índices:** `uq_monitored_database_owner_engine_name` (`UNIQUE (owner_id, engine_id, name)`), `ix_monitored_databases_owner_id`.
 
 ---
 
@@ -274,7 +274,7 @@ Planificador concurrente 1:1 para reserva atómica de tareas por workers mediant
 | `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de creación. |
 | `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de última actualización. |
 
-* **Check Constraints / Índices:** `ck_monitoring_schedule_interval_min` (`interval_seconds >= 10`), `ix_monitoring_schedules_due (is_enabled, next_run_at)`.
+* **Check Constraints / Índices:** `ck_monitoring_schedule_minimum_interval` (`interval_seconds >= 10`), `UNIQUE (monitored_database_id)`, `ix_monitoring_schedules_due (is_enabled, next_run_at)`.
 
 ---
 
@@ -284,7 +284,7 @@ Catálogo maestro de las **47 métricas técnicas normalizadas** (20 de MongoDB 
 | Columna | Tipo de Dato | Nulo | Por Defecto | Llave | Descripción |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | `id` | `UUID` | NO | — | **PK** | Identificador único de la definición. |
-| `engine_id` | `VARCHAR(40)` | NO | — | **FK** | Referencia a `database_engines(id)` (`ON DELETE RESTRICT`). |
+| `engine_id` | `VARCHAR(40)` | NO | — | **FK** | Referencia a `database_engines(id)` (`ON DELETE CASCADE`). |
 | `code` | `VARCHAR(100)` | NO | — | — | Código normalizado (`memory_usage_percent`, `connections_usage_percent`, etc.). |
 | `display_name` | `VARCHAR(120)` | NO | — | — | Nombre legible para la UI. |
 | `unit` | `VARCHAR(30)` | NO | — | — | Unidad (`percent`, `MB`, `bytes`, `clients`, `seconds`, etc.). |
@@ -305,8 +305,8 @@ Perfiles reutilizables de umbrales por usuario y motor. Al personalizar una inst
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | `id` | `UUID` | NO | — | **PK** | Identificador del perfil. |
 | `owner_id` | `UUID` | NO | — | **FK** | Referencia a `users(id)` (`ON DELETE CASCADE`). |
-| `engine_id` | `VARCHAR(40)` | NO | — | **FK** | Referencia a `database_engines(id)` (`ON DELETE RESTRICT`). |
-| `name` | `VARCHAR(120)` | NO | — | — | Nombre del perfil (`Predeterminado` o personalizado). |
+| `engine_id` | `VARCHAR(40)` | NO | — | **FK** | Referencia a `database_engines(id)` (`ON DELETE CASCADE`). |
+| `name` | `VARCHAR(100)` | NO | — | — | Nombre del perfil (`Predeterminado` o personalizado). |
 | `is_default` | `BOOLEAN` | NO | `FALSE` | — | Marca el perfil predeterminado por `(owner_id, engine_id)`. |
 | `created_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de creación. |
 | `updated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de actualización. |
@@ -351,7 +351,7 @@ Encabezado histórico inmutable (*append-only*) de cada ciclo de recolección ej
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | `id` | `UUID` | NO | — | **PK** | Identificador único de la muestra. |
 | `monitored_database_id` | `UUID` | NO | — | **FK** | Referencia a `monitored_databases(id)` (`ON DELETE CASCADE`). |
-| `collected_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Marca temporal exacta de recolección en UTC. |
+| `collected_at` | `TIMESTAMPTZ` | NO | — | — | Marca temporal exacta de recolección en UTC provista por el servicio. |
 | `collection_succeeded` | `BOOLEAN` | NO | — | — | Indica si la lectura remota tuvo éxito. |
 | `error_message` | `TEXT` | SÍ | `NULL` | — | Diagnóstico seguro (sin credenciales) cuando falla la recolección. |
 
@@ -382,7 +382,7 @@ Resultado consolidado del motor determinista de puntaje de salud (0 a 100) para 
 | `sample_id` | `UUID` | NO | — | **UK, FK** | Referencia 1:1 a `metric_samples(id)` (`ON DELETE CASCADE`). |
 | `score` | `INTEGER` | NO | — | — | Puntaje determinista entre `0` y `100`. |
 | `status` | `VARCHAR(20)` | NO | — | — | Estado (`healthy`, `warning`, `critical`, `unknown`). |
-| `evaluated_at` | `TIMESTAMPTZ` | NO | `NOW()` | — | Fecha de cálculo de la evaluación. |
+| `evaluated_at` | `TIMESTAMPTZ` | NO | — | — | Fecha de cálculo de la evaluación en UTC. |
 
 * **Check Constraints:** `ck_health_assessment_score_range` (`score >= 0 AND score <= 100`), `ck_health_assessment_status` (`status IN ('healthy', 'warning', 'critical', 'unknown')`).
 
@@ -407,3 +407,42 @@ Ciclo de vida de incidentes generados por violación de umbrales, pérdida de co
 
 * **Check Constraints:** `ck_alert_severity`, `ck_alert_status`.
 * **Índices:** `ix_alerts_database_status (monitored_database_id, status)` e índice único parcial `uq_alerts_active_deduplication` sobre `(monitored_database_id, deduplication_key) WHERE status IN ('open', 'acknowledged')`.
+
+---
+
+## 3. Matriz Consolidada de Integridad Referencial (Claves Foráneas y Cascadas)
+
+El motor PostgreSQL aplica las reglas referenciales directamente a nivel DDL (con `passive_deletes=True` en SQLAlchemy 2.0) para garantizar atomicidad y eliminaciones sin recorrido fila por fila en aplicación:
+
+| Tabla Origen | Columna FK | Tabla Referenciada | Acción `ON DELETE` | Propósito Operativo |
+| :--- | :--- | :--- | :---: | :--- |
+| `audit_logs` | `actor_user_id` | `users(id)` | `SET NULL` | Preserva trazabilidad histórica de auditoría aunque se elimine un usuario. |
+| `monitored_databases` | `owner_id` | `users(id)` | `CASCADE` | Elimina instancias asociadas al dar de baja a su propietario. |
+| `monitored_databases` | `engine_id` | `database_engines(id)` | `RESTRICT` | Impide borrar un motor mientras existan instancias registradas. |
+| `monitoring_schedules` | `monitored_database_id` | `monitored_databases(id)` | `CASCADE` | Limpia la programación 1:1 al eliminar la instancia monitoreada. |
+| `metric_definitions` | `engine_id` | `database_engines(id)` | `CASCADE` | Vincula el catálogo de métricas a la existencia del motor. |
+| `threshold_profiles` | `owner_id` | `users(id)` | `CASCADE` | Elimina perfiles personalizados pertenecientes al usuario. |
+| `threshold_profiles` | `engine_id` | `database_engines(id)` | `CASCADE` | Mantiene consistencia con el catálogo de motores. |
+| `threshold_rules` | `profile_id` | `threshold_profiles(id)` | `CASCADE` | Elimina las reglas al eliminar un perfil de umbrales sin uso. |
+| `threshold_rules` | `metric_definition_id` | `metric_definitions(id)` | `RESTRICT` | Protege definiciones de métricas referenciadas por reglas. |
+| `database_threshold_profiles` | `monitored_database_id` | `monitored_databases(id)` | `CASCADE` | Desvincula el perfil en cascada al borrar la instancia. |
+| `database_threshold_profiles` | `threshold_profile_id` | `threshold_profiles(id)` | `RESTRICT` | Impide borrar un perfil mientras siga asignado a una instancia. |
+| `metric_samples` | `monitored_database_id` | `monitored_databases(id)` | `CASCADE` | Borra en bloque las cabeceras históricas al eliminar la instancia. |
+| `metric_values` | `sample_id` | `metric_samples(id)` | `CASCADE` | Borra atómicamente los valores numéricos de cada muestra eliminada. |
+| `metric_values` | `metric_definition_id` | `metric_definitions(id)` | `RESTRICT` | Impide eliminar métricas con valores históricos registrados. |
+| `health_assessments` | `sample_id` | `metric_samples(id)` | `CASCADE` | Elimina la evaluación 1:1 junto con su muestra. |
+| `alerts` | `monitored_database_id` | `monitored_databases(id)` | `CASCADE` | Elimina el historial de alertas al borrar la instancia monitoreada. |
+| `alerts` | `sample_id` | `metric_samples(id)` | `SET NULL` | Desacopla la muestra de referencia sin romper integridad transaccional. |
+| `alerts` | `threshold_rule_id` | `threshold_rules(id)` | `SET NULL` | Conserva alertas históricas si cambia o se reemplaza un perfil de reglas. |
+
+---
+
+## 4. Cumplimiento de Normalización (1FN, 2FN y 3FN) y Control de Versiones
+
+1. **Primera Forma Normal (1FN):** Ninguna tabla almacena listas separadas por comas ni columnas repetidas por métrica (`metric_1`, `metric_2`). Cada medición recolectada se descompone en filas atómicas dentro de `metric_values (sample_id, metric_definition_id, numeric_value)`. *(El campo `audit_logs.details` almacena únicamente contexto diagnóstico inmutable de auditoría sin participar en claves ni joins operativos).*
+2. **Segunda Forma Normal (2FN):** Todas las tablas poseen claves primarias simples (`UUID` o código natural `database_engines.id`), y en las restricciones compuestas (`uq_metric_value_sample_definition`, `uq_threshold_rule_profile_metric`) los atributos no clave (`numeric_value`, `warning_value`, `critical_value`) dependen funcionalmente de la totalidad de la combinación candidata.
+3. **Tercera Forma Normal (3FN):** No existen dependencias transitivas entre atributos no clave:
+   - Los metadatos de métricas (`display_name`, `unit`, `alert_direction`) residen exclusivamente en `metric_definitions`, nunca duplicados en `metric_values` ni `threshold_rules`.
+   - El puntaje y estado de salud (`score`, `status`) se separan de la cabecera de recolección (`metric_samples`) en `health_assessments`.
+   - El estado operativo del worker (`next_run_at`, `lease_owner`, `lease_expires_at`) se aísla en `monitoring_schedules` sin contaminar la entidad de dominio `monitored_databases`.
+4. **Tablas de Control de Migraciones:** En tiempo de despliegue existen adicionalmente las tablas técnicas de versionado de esquema `alembic_version` (migraciones runtime `0001`–`0009`) y `databasechangelog` / `databasechangeloglock` (pipeline automatizado de auditoría Liquibase `01`–`08`).
